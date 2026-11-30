@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add checkboxes to Find Players and Find Staff, with select all visible, clear and Space to toggle. Set a target age or add or subtract years using the current in-game date. Preview up to five date changes, reject the whole batch if any target age is out of range, and undo the batch as a unit.
+- Import visible checked players from Find Players into the CA growth roster. Verify the save and player UID, skip duplicates, and retain existing individual plans and rates. Growth still starts manually.
+- Bind ordinary undo to its attachment session and verified save. Keep old records readable after a reconnect, save switch or reload while blocking undo writes against them.
+- Submit finder filters with Enter while preserving IME candidate selection and the results grid shortcuts. Read the competition directory on its first visit and debounce personal eligibility searches by 200 ms. Retain immediate write validation.
+- Pass 35,300 offline assertions. The maintainer completed in-game acceptance spot checks.
+
 ## v1.1.34 (modified release, 2026-11-25)
 
 - Set a personal CA growth multiplier from 2x to 10x or restore the global rate. Show each player's effective rate in the roster and preserve overrides during global rate changes.
