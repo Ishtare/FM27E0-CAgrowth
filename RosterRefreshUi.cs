@@ -193,8 +193,15 @@ namespace Fm24Editor
                 RebuildGrowthScopes();
                 LoadGrow();
                 LoadSquad();
-                lblStatus.Text=club.Name+" 名单已刷新，共 "+update.CurrentPlayers+" 人，新增 "+current.Except(before).Count()+
+                string status=club.Name+" 名单已刷新，共 "+update.CurrentPlayers+" 人，新增 "+current.Except(before).Count()+
                     " 人，移出 "+before.Except(current).Count()+" 人。";
+                string notice=update.Notice;
+                if(notice.Length>0)
+                {
+                    status+=Environment.NewLine+notice;
+                    LogLine(club.Name+" 名单刷新："+notice);
+                }
+                ShowOperationFeedback(update.UnrecognizedRoots+update.UnconfirmedKnown>0?FeedbackKind.Partial:FeedbackKind.Success,status);
             }
             catch(OperationCanceledException) { }
             catch(Exception ex)

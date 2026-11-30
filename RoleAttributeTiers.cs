@@ -1,5 +1,6 @@
 // GPL-3.0-or-later with ADDITIONAL-TERMS.txt.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Fm24Editor
@@ -19,10 +20,11 @@ namespace Fm24Editor
         readonly AttributeTier[] tiers;
         readonly int[][] members;
 
-        public RoleAttributeTiers(GrowthProfile profile,PositionAbility model)
+        public RoleAttributeTiers(GrowthProfile profile,PositionAbility model,ICollection<int> editableScope=null)
         {
             this.profile=profile;
-            tiers = Enumerable.Range(0,54).Select(i => Classify(profile,model,i)).ToArray();
+            tiers = Enumerable.Range(0,54).Select(i => editableScope!=null && !editableScope.Contains(i)
+                ? AttributeTier.Protected : Classify(profile,model,i)).ToArray();
             members = Enumerable.Range(0,Targets.Length).Select(tier =>
                 Enumerable.Range(0,tiers.Length).Where(i => (int)tiers[i]==tier)
                     .OrderByDescending(profile.WithinTierPriority).ThenByDescending(profile.Priority)

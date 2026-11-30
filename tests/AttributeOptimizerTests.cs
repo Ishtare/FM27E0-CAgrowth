@@ -21,12 +21,12 @@ namespace Fm24Editor
             fixture.Put(ability,BitConverter.GetBytes(from).Concat(BitConverter.GetBytes(pa)).ToArray());
             var frame=fixture.Capture();
             var fixedCa=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve);
-            check(!fixedCa.CanApply && fixedCa.Conflict.Contains("同时升到 PA"),"an over-budget baseline points to its viable PA growth option");
-            var grown=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,true);
+            check(!fixedCa.CanApply && fixedCa.Conflict.Contains("目标 CA 调至 "+required),"an over-budget baseline gives the minimum viable target CA");
+            var grown=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,frame.RawPa);
             check(grown.CanApply && grown.TargetCa==pa && grown.Decreased==0 && grown.AfterRca<=pa &&
                 grown.AfterRca>=pa-1 && grown.AfterRca>required,"the PA budget supports fitting gains without lowering an existing attribute");
             const int finishing=2,longShots=4,marking=5;
-            check(grown.After[finishing]>frame.Attributes[finishing] && grown.After[longShots]==frame.Attributes[longShots] &&
+            check(grown.BeforeFill[finishing]>frame.Attributes[finishing] && grown.BeforeFill[longShots]==frame.Attributes[longShots] &&
                 grown.Tiers.TierOf(longShots)==AttributeTier.Other && grown.Tiers.TierOf(marking)==AttributeTier.Supporting &&
                 grown.After[marking]>=70 && grown.Tiers.Members(AttributeTier.Foundation).All(i=>grown.After[i]>=55),
                 "an already strong role attribute grows in the second pass after the base, and genuine background fields stay intact");
@@ -44,23 +44,24 @@ namespace Fm24Editor
 
             fixture.Put(ability+2,BitConverter.GetBytes((short)required));
             frame=fixture.Capture();
-            var exact=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,true);
+            var exact=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,frame.RawPa);
             frame.PlanOptimization(exact);
             check(exact.BeforeRca==required && exact.After.SequenceEqual(frame.Attributes) && exact.CanApply &&
                 frame.Edits.Count==1 && frame.Edits[0].Address==ability,"matching PA already can be applied as a CA-only increase");
             fixture.Put(ability+2,BitConverter.GetBytes((short)(required-1)));
             frame=fixture.Capture();
-            var blocked=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,true);
+            var blocked=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,frame.RawPa);
             check(!blocked.CanApply && blocked.Decreased==0 && blocked.Remaining== -1,"attributes that already exceed PA cannot be retained and further grown");
             Reject(()=>frame.PlanOptimization(blocked),check,"an over-PA plan cannot prepare a write");
 
             fixture.Put(ability+2,BitConverter.GetBytes((short)-80));
             frame=fixture.Capture();
-            check(!AttributeOptimizer.CanRaiseToPotential(frame),"a range-coded PA is not treated as a verified target");
-            Reject(()=>AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,true),check,"an unknown PA cannot be applied");
+            check(AttributeOptimizer.MaximumTargetCa(frame)==frame.Ca,"a range-coded PA is not treated as a verified target");
+            var unknown=AttributeOptimizer.Create(frame,roles,AttributeOptimizationMode.Preserve,200);
+            check(unknown.TargetCa==frame.Ca && !unknown.CanApply,"an unknown PA cannot authorize a CA increase");
             fixture.Put(ability+2,BitConverter.GetBytes(from));
             frame=fixture.Capture();
-            check(!AttributeOptimizer.CanRaiseToPotential(frame),"a player at PA cannot request an increase");
+            check(AttributeOptimizer.MaximumTargetCa(frame)==frame.Ca,"a player at PA cannot request an increase");
         }
 
         static void CheckTieredRedistribution(Action<bool,string> check)
@@ -82,6 +83,7 @@ namespace Fm24Editor
                     positions[slots[role]]=20;
                     var frame=new GrowthStep{Ca=ca,Cap=200,RawPa=200,Positions=positions,Attributes=original};
                     var plan=AttributeOptimizer.Create(frame,options,AttributeOptimizationMode.Redistribute);
+                    var main=plan.BeforeFill;
                     var blue=plan.Tiers.Members(AttributeTier.Core);
                     var green=plan.Tiers.Members(AttributeTier.Supporting);
                     var white=plan.Tiers.Members(AttributeTier.Foundation);
@@ -90,19 +92,19 @@ namespace Fm24Editor
                     check(plan.Conflict==null && plan.AfterRca<=ca && plan.AfterRca>=ca-1,context+" uses the real position budget");
                     check(blue.All(i=>plan.After[i]>=60) && green.All(i=>plan.After[i]>=60) &&
                         white.All(i=>plan.After[i]>=40) && other.All(i=>plan.After[i]>=30),context+" keeps the normal tier floors");
-                    check((!white.Any(i=>plan.After[i]<55) || other.All(i=>plan.After[i]==30)) &&
-                        (!green.Any(i=>plan.After[i]<70) || white.All(i=>plan.After[i]==40) && other.All(i=>plan.After[i]==30)) &&
-                        (!blue.Any(i=>plan.After[i]<75) || green.All(i=>plan.After[i]==60)),context+" downgrades the lower tiers first");
-                    check(other.All(i=>plan.After[i]<=50) && green.All(i=>plan.After[i]<=85) &&
-                        (!green.Any(i=>plan.After[i]>75) || blue.All(i=>plan.After[i]==100)),context+" spends surplus on blue before green");
+                    check((!white.Any(i=>main[i]<55) || other.All(i=>main[i]==30)) &&
+                        (!green.Any(i=>main[i]<70) || white.All(i=>main[i]==40) && other.All(i=>main[i]==30)) &&
+                        (!blue.Any(i=>main[i]<75) || green.All(i=>main[i]==60)),context+" downgrades the lower tiers first before weighted fill");
+                    check(other.All(i=>main[i]<=50) && green.All(i=>main[i]<=85) &&
+                        (!green.Any(i=>main[i]>75) || blue.All(i=>main[i]==100)),context+" spends tiered surplus on blue before green");
                     if(ca==180)
                     {
                         // This wide role exhausts the extra budget on pace and acceleration first.
                         bool blueSurplus=english=="Winger"?
-                            blue.OrderBy(i=>i).Select(i=>plan.After[i]).SequenceEqual(new byte[]{86,86,85,86,100,99,85}):
-                            blue.All(i=>plan.After[i]>85);
-                        check(white.All(i=>plan.After[i]==55) && other.All(i=>plan.After[i]==50) &&
-                            blueSurplus && green.All(i=>plan.After[i]>=75),context+" reaches all goals and gives surplus to blue");
+                            blue.OrderBy(i=>i).Select(i=>main[i]).SequenceEqual(new byte[]{86,86,85,86,100,99,85}):
+                            blue.All(i=>main[i]>85);
+                        check(white.All(i=>main[i]==55) && other.All(i=>main[i]==50) &&
+                            blueSurplus && green.All(i=>main[i]>=75),context+" reaches all goals and gives tiered surplus to blue");
                     }
                     check(Enumerable.Range(0,54).Where(i=>plan.Tiers.TierOf(i)==AttributeTier.Protected).All(i=>plan.After[i]==original[i]),
                         context+" preserves cost-bearing locked fields, both feet, and set pieces");
@@ -180,17 +182,18 @@ namespace Fm24Editor
                 {
                     var frame=new GrowthStep{Ca=ca,Cap=200,RawPa=200,Positions=positions,Attributes=original};
                     var plan=AttributeOptimizer.Create(frame,opts,AttributeOptimizationMode.Redistribute);
-                    var values=plan.After;
+                    var values=plan.BeforeFill;
                     var tiers=plan.Tiers;
                     var blue=tiers.Members(AttributeTier.Core);
                     var green=tiers.Members(AttributeTier.Supporting);
                     var white=tiers.Members(AttributeTier.Foundation);
                     var other=tiers.Members(AttributeTier.Other);
                     string context=profile.Group+" "+profile.English+" "+profile.Phase+" at CA "+ca;
-                    check(plan.CanApply && plan.AfterRca==model.Estimate(values) && plan.AfterRca<=ca,
+                    check(plan.CanApply && plan.BeforeFillRca==model.Estimate(values) &&
+                        plan.AfterRca==model.Estimate(plan.After) && plan.AfterRca<=ca,
                         context+" fits the actual RCA budget");
                     check(Enumerable.Range(0,54).All(i=>tiers.TierOf(i)==AttributeTier.Protected?
-                            values[i]==original[i]:values[i]>=floors[(int)tiers.TierOf(i)]) &&
+                            plan.After[i]==original[i]:plan.After[i]>=floors[(int)tiers.TierOf(i)]) &&
                         white.All(i=>values[i]<=55) && other.All(i=>values[i]<=50) && green.All(i=>values[i]<=85),
                         context+" respects every floor, protection, and non-blue surplus cap");
 
@@ -289,12 +292,98 @@ namespace Fm24Editor
             original[25]=100;
             var milestones=WithTiers(original,tiers,85,75,55);
             var frame=new GrowthStep{Ca=model.Estimate(original),RawPa=200,Cap=200,Positions=positions,Attributes=original};
-            var plan=AttributeOptimizer.Create(frame,options,AttributeOptimizationMode.Preserve,true);
+            var plan=AttributeOptimizer.Create(frame,options,AttributeOptimizationMode.Preserve,200);
             var focus=options.CreateState(positions,original,frame.Ca);
             var grown=focus.AllocateForGrowth(original,200,200);
-            check(model.Estimate(milestones)<200 && plan.CanApply && plan.After.SequenceEqual(milestones) &&
-                grown.After.SequenceEqual(milestones) && plan.Remaining>0,
-                "preserve and directed growth use both passes and leave surplus beyond the milestones unspent");
+            check(model.Estimate(milestones)<200 && plan.CanApply && plan.BeforeFill.SequenceEqual(milestones) &&
+                grown.After.SequenceEqual(milestones) && plan.AfterRca>plan.BeforeFillRca && plan.Remaining>=0,
+                "weighted fill follows both preserve milestones and leaves directed growth unchanged");
+        }
+
+        static void CheckWeightedFill(Action<bool,string> check)
+        {
+            const int acceleration=34, pace=38, offBall=6, strength=36;
+            var model=new PositionAbility(NaturalPosition("中锋"));
+            var profile=new GrowthProfile("Weighted fill",new[]{acceleration,pace},new int[0],"中锋");
+            var tiers=new RoleAttributeTiers(profile,model,new[]{acceleration,pace});
+            var original=Enumerable.Repeat((byte)55,54).ToArray();
+            original[25]=100;original[acceleration]=original[pace]=95;
+            var one=(byte[])original.Clone();one[acceleration]=100;
+            var both=(byte[])one.Clone();both[pace]=100;
+            var values=(byte[])original.Clone();
+            int firstLimit=model.Estimate(one);
+            AttributeOptimizer.FillRemaining(values,tiers,profile,model,firstLimit);
+            check(model.Estimate(original)<firstLimit && values.SequenceEqual(one),
+                "the higher position weight gets the first whole attribute point");
+            int nextLimit=model.Estimate(both);
+            AttributeOptimizer.FillRemaining(values,tiers,profile,model,nextLimit);
+            check(nextLimit>firstLimit && values.SequenceEqual(both),
+                "when the high-weight attribute reaches 20, the next weight uses the remaining budget");
+            AttributeOptimizer.FillRemaining(values,tiers,profile,model,200);
+            check(values.SequenceEqual(both) && model.Estimate(values)<200,
+                "filled and excluded attributes leave a finite, accurately estimated remainder");
+
+            var equal=new GrowthProfile("Equal weights",new[]{offBall,strength},new int[0],"中锋");
+            var tied=new RoleAttributeTiers(equal,model,new[]{offBall,strength});
+            var sameWeight=(byte[])original.Clone();
+            sameWeight[offBall]=85;sameWeight[strength]=64;
+            var lower=(byte[])sameWeight.Clone();lower[strength]+=5;
+            int tiedLimit=model.Estimate(lower);
+            AttributeOptimizer.FillRemaining(sameWeight,tied,equal,model,tiedLimit);
+            check(sameWeight.SequenceEqual(lower),"with equal weights the lower current attribute gets the first point");
+
+            var restricted=(byte[])original.Clone();
+            restricted[acceleration]=98;restricted[pace]=99;
+            var noWholeStep=(byte[])restricted.Clone();
+            AttributeOptimizer.FillRemaining(restricted,tiers,profile,model,200);
+            check(restricted.SequenceEqual(noWholeStep) && restricted.All(v=>v<=100),
+                "a full point cannot overflow a raw attribute just below 20");
+
+            bool blockedByBudget=false;
+            var onlyAcceleration=new RoleAttributeTiers(profile,model,new[]{acceleration});
+            for(int start=20;start<=95 && !blockedByBudget;start++)
+            {
+                var sample=(byte[])original.Clone();sample[acceleration]=(byte)start;
+                var more=(byte[])sample.Clone();more[acceleration]+=5;
+                int limit=model.Estimate(sample)+1;
+                if(model.Estimate(more)<=limit)continue;
+                var unchanged=(byte[])sample.Clone();
+                AttributeOptimizer.FillRemaining(sample,onlyAcceleration,profile,model,limit);
+                blockedByBudget=sample.SequenceEqual(unchanged);
+            }
+            check(blockedByBudget,"the loop stops when the only eligible whole point does not fit the remaining RCA");
+
+            var fixture=new GrowthFocusTests.Fixture();
+            var frame=fixture.Capture();
+            var locked=new GrowthOptions{Mode=GrowthMode.SelectedAttributes,Attributes=new[]{acceleration,8},LimitUnselected=true};
+            var lockedPlan=AttributeOptimizer.Create(frame,locked,AttributeOptimizationMode.Redistribute,frame.RawPa);
+            check(lockedPlan.CanApply && lockedPlan.After[acceleration]>lockedPlan.Before[acceleration] &&
+                Enumerable.Range(0,54).Where(i=>i!=acceleration).All(i=>lockedPlan.After[i]==lockedPlan.Before[i]),
+                "an explicit unchecked-attribute lock and intrinsically protected fields stay fixed through both passes");
+            AttributeOptimizer.Validate(lockedPlan);
+        }
+
+        static void CheckCustomTarget(Action<bool,string> check)
+        {
+            var fixture=new GrowthFocusTests.Fixture();
+            var frame=fixture.Capture();
+            var options=new GrowthOptions();
+            int target=(frame.Ca+frame.RawPa)/2;
+            var plan=AttributeOptimizer.Create(frame,options,AttributeOptimizationMode.Redistribute,target);
+            check(target>frame.Ca && target<frame.RawPa && plan.CanApply && plan.TargetCa==target &&
+                plan.AfterRca<=target && plan.Remaining==target-plan.AfterRca,
+                "an intermediate CA budget drives both the main allocation and the weighted fill");
+            check(AttributeOptimizer.Create(frame,options,plan.Mode,int.MaxValue).TargetCa==frame.RawPa &&
+                AttributeOptimizer.Create(frame,options,plan.Mode,int.MinValue).TargetCa==frame.Ca,
+                "target input is clamped to the verified CA and PA bounds");
+            frame.PlanOptimization(plan);
+            string before=fixture.Digest(),error;
+            check(fixture.Apply(frame,out error),"intermediate CA and attributes apply in a single reviewed transaction");
+            var live=fixture.Capture();
+            check(live.Ca==target && live.RawPa==frame.RawPa && live.Attributes.SequenceEqual(plan.After),
+                "intermediate CA and every written attribute match their preview without changing PA");
+            check(GrowthUndo.Apply(fixture.Read,fixture.Write,fixture.Log(frame),out error) && fixture.Digest()==before,
+                "grouped undo restores the intermediate CA increase and every attribute");
         }
 
         public static void Run(Action<bool,string> check)
@@ -303,6 +392,8 @@ namespace Fm24Editor
             CheckEntireCatalog(check);
             CheckWithinTierPriority(check);
             CheckPreserveMilestones(check);
+            CheckWeightedFill(check);
+            CheckCustomTarget(check);
             int inside=Array.FindIndex(GrowthProfile.All,p=>p.Name=="肋部中锋" && p.Phase=="持球");
             int outside=Array.FindIndex(GrowthProfile.All,p=>p.Group=="中锋" && p.Phase=="无球");
             var ip=GrowthProfile.All[inside];var oop=GrowthProfile.All[outside];
@@ -396,11 +487,26 @@ namespace Fm24Editor
                 check(misses.Text.Contains("蓝档") && misses.Text.Contains("绿档") && misses.Text.Contains("未达标") &&
                     details.Text.Contains("达标") && details.Text.Contains("预计") && details.Text.Contains("被压低项") && details.Text.Contains("保留项"),
                     "the preview reports unmet role targets and tier outcomes independently of the changes-only grid");
-                var usePa=(CheckBox)dialog.Controls.Find("OptimizationUsePa",true).Single();
-                check(usePa.Enabled && !usePa.Checked && dialog.Plan.TargetCa==frame.Ca,"increasing to PA is opt-in");
-                usePa.Checked=true;
+                var caMode=(ComboBox)dialog.Controls.Find("OptimizationCaMode",true).Single();
+                var target=(NumericUpDown)dialog.Controls.Find("OptimizationTargetCa",true).Single();
+                var usePa=(Button)dialog.Controls.Find("OptimizationSetPa",true).Single();
+                check(caMode.Enabled && caMode.SelectedIndex==0 && !target.Enabled && dialog.Plan.TargetCa==frame.Ca,
+                    "raising CA is opt-in and the default preview keeps current CA");
+                caMode.SelectedIndex=1;
+                target.Value=frame.Ca+5;
+                var summary=(Label)dialog.Controls.Find("OptimizationSummary",true).Single();
+                check(target.Enabled && target.Minimum==frame.Ca && target.Maximum==frame.RawPa &&
+                    dialog.Plan.TargetCa==frame.Ca+5 && summary.Text.Contains("CA "+frame.Ca+" → "+(frame.Ca+5)) &&
+                    summary.Text.Contains("未分配余量 "+dialog.Plan.Remaining) && details.Text.Contains("按权重补足"),
+                    "an intermediate target updates the budget, estimated result and fill breakdown");
+                Click(usePa);
                 check(dialog.Plan.TargetCa==frame.RawPa && dialog.Plan.Decreased==0 &&
-                    dialog.Plan.AfterRca<=frame.RawPa,"checking PA refreshes the preserve-only plan on screen");
+                    dialog.Plan.AfterRca<=frame.RawPa,"the PA shortcut applies the verified maximum to the preview");
+                target.Text=(frame.RawPa+100).ToString();
+                check(target.Value==frame.RawPa && dialog.Plan.TargetCa==frame.RawPa,"a manually typed upper overflow is clamped at PA");
+                target.Text=(frame.Ca-1).ToString();
+                check(target.Value==frame.Ca && dialog.Plan.TargetCa==frame.Ca,"a manually typed lower overflow is clamped at current CA");
+                target.Value=frame.Ca+5;
                 var displayed=dialog.Plan;
                 var filter=(CheckBox)dialog.Controls.Find("OptimizationChangesOnly",true).Single();
                 var comparison=(DataGridView)dialog.Controls.Find("OptimizationComparison",true).Single();
@@ -410,8 +516,9 @@ namespace Fm24Editor
                 filter.Checked=true;
                 check(object.ReferenceEquals(displayed,dialog.Plan) && comparison.Rows.Count==displayed.Increased,
                     "the comparison filter only changes displayed rows");
-                bool requested=false;dialog.ApplyRequested+=plan=>{requested=plan.SourceCa==frame.Ca && plan.TargetCa==frame.RawPa &&
-                    plan.AfterRca<=frame.RawPa;return true;};Click(dialog.Controls.Find("ApplyAttributeOptimization",true).Single());
+                bool requested=false;dialog.ApplyRequested+=plan=>{requested=object.ReferenceEquals(plan,displayed) &&
+                    plan.SourceCa==frame.Ca && plan.TargetCa==frame.Ca+5 && plan.AfterRca<=plan.TargetCa;return true;};
+                Click(dialog.Controls.Find("ApplyAttributeOptimization",true).Single());
                 check(requested && fixture.Writes==0,"dialog routes the reviewed plan to its caller and never writes on its own");
             }
             PreserveToPotential(roles,check);

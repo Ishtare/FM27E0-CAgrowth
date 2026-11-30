@@ -1,5 +1,6 @@
 // Modified build v1.1.26. GPL-3.0-or-later with ADDITIONAL-TERMS.txt.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -9,55 +10,57 @@ namespace Fm24Editor
     enum AttributeOptimizationMode { Preserve, Redistribute }
     sealed class AttributeOptimizationResult
     {
-        public readonly byte[] Before, After, Positions;
+        public readonly byte[] Before, BeforeFill, After, Positions;
         public readonly GrowthProfile Profile;
         public readonly RoleAttributeTiers Tiers;
-        public readonly int SourceCa, RawPa, Cap, TargetCa, BeforeRca, AfterRca, BeforeSlot, AfterSlot;
+        public readonly int SourceCa, RawPa, Cap, TargetCa, BeforeRca, BeforeFillRca, AfterRca, BeforeSlot, AfterSlot;
         public readonly AttributeOptimizationMode Mode;
         public readonly string Conflict;
         public int Increased { get { return Enumerable.Range(0,54).Count(i => After[i]>Before[i]); } }
         public int Decreased { get { return Enumerable.Range(0,54).Count(i => After[i]<Before[i]); } }
         public int Remaining { get { return TargetCa - AfterRca; } }
+        public IEnumerable<int> FilledAttributes { get { return Enumerable.Range(0,54).Where(i=>After[i]>BeforeFill[i]); } }
         public bool CanApply { get { return Conflict==null && Remaining>=0 && (TargetCa>SourceCa || Increased+Decreased>0); } }
         internal AttributeOptimizationResult(GrowthStep frame, int targetCa, byte[] after, GrowthProfile profile,RoleAttributeTiers tiers,
-            AttributeOptimizationMode mode, PositionAbility model, string conflict)
+            AttributeOptimizationMode mode, PositionAbility model, string conflict,byte[] beforeFill=null)
         {
             Before=(byte[])frame.Attributes.Clone(); After=after; Positions=(byte[])frame.Positions.Clone();
             SourceCa=frame.Ca; RawPa=frame.RawPa; Cap=frame.Cap; TargetCa=targetCa;
             Profile=profile; Tiers=tiers; Mode=mode; Conflict=conflict;
+            BeforeFill=beforeFill??(byte[])after.Clone();
             BeforeRca=model.Estimate(Before, out BeforeSlot); AfterRca=model.Estimate(After, out AfterSlot);
+            BeforeFillRca=model.Estimate(BeforeFill);
         }
     }
     static class AttributeOptimizer
     {
         public static bool Editable(GrowthProfile profile,int index)
         { return RoleAttributeTiers.Editable(profile,index); }
-        public static bool CanRaiseToPotential(GrowthStep frame)
-        {
-            return frame.RawPa>frame.Ca && frame.RawPa==frame.Cap && frame.RawPa<=200;
-        }
+        public static int MaximumTargetCa(GrowthStep frame) { return MaximumTargetCa(frame.Ca,frame.RawPa,frame.Cap); }
+
+        static int MaximumTargetCa(int current,int rawPa,int cap)
+        { return rawPa>current && rawPa==cap && rawPa<=200 ? rawPa : current; }
 
         public static AttributeOptimizationResult Create(GrowthStep frame,GrowthOptions roles,
-            AttributeOptimizationMode mode,bool raiseToPotential=false)
+            AttributeOptimizationMode mode,int? requestedCa=null)
         {
             if(mode!=AttributeOptimizationMode.Preserve && mode!=AttributeOptimizationMode.Redistribute)
                 throw new ArgumentOutOfRangeException("mode");
             GrowthFocusState.ValidateAttributes(frame.Attributes);
             if(frame.Ca<1 || frame.Ca>200 || frame.Cap<1 || frame.Cap>200)
                 throw new InvalidDataException("当前 CA 或 PA 超出有效范围。");
-            if(raiseToPotential && !CanRaiseToPotential(frame))
-                throw new InvalidDataException("同时升到 PA 需要一个高于当前 CA 的确定 PA。");
-            int targetCa=raiseToPotential?frame.RawPa:frame.Ca;
+            int maximum=MaximumTargetCa(frame);
+            int targetCa=Math.Max(frame.Ca,Math.Min(maximum,requestedCa??frame.Ca));
             var model=new PositionAbility(frame.Positions);
             var profile=roles.ResolveProfile(frame.Positions);
-            var tiers=new RoleAttributeTiers(profile,model);
+            var tiers=new RoleAttributeTiers(profile,model,roles.SupportScope);
             var original=frame.Attributes;
             int beforeRca=model.Estimate(original);
             if(mode==AttributeOptimizationMode.Preserve && beforeRca>targetCa)
             {
                 string reason="原有属性需要 "+beforeRca+" 点，超出预算 "+(beforeRca-targetCa)+" 点。";
-                reason+=!raiseToPotential && CanRaiseToPotential(frame) && beforeRca<=frame.RawPa?
-                    "勾选“同时升到 PA”即可继续保留特点。":"可尝试恢复原属性，或选“重新分配”。";
+                reason+=beforeRca<=maximum?
+                    "将目标 CA 调至 "+beforeRca+" 或更高可继续保留特点。":"可尝试恢复原属性，或选“重新分配”。";
                 return new AttributeOptimizationResult(frame,targetCa,(byte[])original.Clone(),profile,tiers,mode,model,reason);
             }
 
@@ -73,7 +76,45 @@ namespace Fm24Editor
                 }
             }
             else if(beforeRca<targetCa)tiers.RaiseDevelopment(after,budget);
-            return new AttributeOptimizationResult(frame,targetCa,after,profile,tiers,mode,model,null);
+            var beforeFill=(byte[])after.Clone();
+            FillRemaining(after,tiers,profile,model,targetCa);
+            return new AttributeOptimizationResult(frame,targetCa,after,profile,tiers,mode,model,null,beforeFill);
+        }
+
+        internal static void FillRemaining(byte[] values,RoleAttributeTiers tiers,GrowthProfile profile,PositionAbility model,int targetCa)
+        {
+            const int step=5; // One displayed attribute point.
+            int billingSlot;
+            int rca=model.Estimate(values,out billingSlot);
+            if(rca>=targetCa)return;
+            var equalWeights=Enumerable.Range(0,54).Where(i=>tiers.TierOf(i)!=AttributeTier.Protected)
+                .GroupBy(i=>new {Tier=tiers.TierOf(i),Role=profile.Priority(i),Priority=profile.WithinTierPriority(i),
+                    Position=model.WeightAt(i,billingSlot)})
+                .OrderBy(g=>g.Key.Tier).ThenByDescending(g=>g.Key.Role).ThenByDescending(g=>g.Key.Priority)
+                .ThenByDescending(g=>g.Key.Position).Select(g=>g.ToArray()).ToArray();
+
+            // Even a step with no rounded RCA cost increases one byte, so this terminates at 20 or earlier.
+            while(rca<targetCa)
+            {
+                int best=-1, nextRca=rca;
+                foreach(var group in equalWeights)
+                {
+                    foreach(int i in group)
+                    {
+                        byte before=values[i];
+                        if(before>100-step || best>=0 && before>=values[best])continue;
+                        values[i]=(byte)(before+step);
+                        int estimate=model.Estimate(values);
+                        values[i]=before;
+                        if(estimate>targetCa)continue;
+                        best=i;nextRca=estimate;
+                    }
+                    if(best>=0)break;
+                }
+                if(best<0)break;
+                values[best]+=step;
+                rca=nextRca;
+            }
         }
 
         static bool Redistribute(byte[] values,RoleAttributeTiers tiers,AttributeBudget budget)
@@ -96,19 +137,22 @@ namespace Fm24Editor
         }
         public static void Validate(AttributeOptimizationResult result)
         {
-            GrowthFocusState.ValidateAttributes(result.Before); GrowthFocusState.ValidateAttributes(result.After);
+            GrowthFocusState.ValidateAttributes(result.Before); GrowthFocusState.ValidateAttributes(result.BeforeFill);
+            GrowthFocusState.ValidateAttributes(result.After);
             var model=new PositionAbility(result.Positions);
             if(result.Conflict!=null || result.SourceCa<1 || result.SourceCa>200 || result.Cap<1 || result.Cap>200 ||
                (result.Mode!=AttributeOptimizationMode.Preserve && result.Mode!=AttributeOptimizationMode.Redistribute) ||
                model.Estimate(result.Before)!=result.BeforeRca || model.Estimate(result.After)!=result.AfterRca ||
-               (result.TargetCa!=result.SourceCa &&
-                    (result.TargetCa<=result.SourceCa || result.TargetCa!=result.RawPa || result.TargetCa!=result.Cap)) ||
+               model.Estimate(result.BeforeFill)!=result.BeforeFillRca || result.BeforeFillRca>result.TargetCa ||
+               result.TargetCa<result.SourceCa || result.TargetCa>MaximumTargetCa(result.SourceCa,result.RawPa,result.Cap) ||
                result.AfterRca>result.TargetCa)
                 throw new InvalidDataException("属性方案的估算值超出所选预算或预览已变化。");
             for(int i=0;i<54;i++)
             {
                 var tier=result.Tiers.TierOf(i);
-                if((!Editable(result.Profile,i) || !model.Counts(i)) && result.Before[i]!=result.After[i] ||
+                int fill=result.After[i]-result.BeforeFill[i];
+                if(fill<0 || fill%5!=0 ||
+                    (tier==AttributeTier.Protected || !Editable(result.Profile,i) || !model.Counts(i)) && result.Before[i]!=result.After[i] ||
                     result.Mode==AttributeOptimizationMode.Preserve && result.After[i]<result.Before[i] ||
                     result.Mode==AttributeOptimizationMode.Redistribute && tier!=AttributeTier.Protected &&
                         result.After[i]<RoleAttributeTiers.Floor(tier))
@@ -123,8 +167,9 @@ namespace Fm24Editor
             AttributeOptimizer.Validate(result);
             if(!result.CanApply) return false;
             return ApplyReviewedAttributes(player,frame,"一键属性优化",
-                "CA "+frame.Ca+" → "+result.TargetCa+"，整套属性估算 CA "+result.BeforeRca+" → "+result.AfterRca+
-                "。\n提高 "+result.Increased+" 项，降低 "+result.Decreased+" 项。",()=>frame.PlanOptimization(result));
+                "CA "+frame.Ca+" → "+result.TargetCa+"，整套属性估算 RCA "+result.BeforeRca+" → "+result.AfterRca+
+                "，未分配余量 "+result.Remaining+" 点。\n提高 "+result.Increased+" 项，降低 "+result.Decreased+
+                " 项。余量补足 "+result.FilledAttributes.Count()+" 项。",()=>frame.PlanOptimization(result));
         }
 
         bool ApplyReviewedAttributes(Player player,GrowthStep frame,string title,string details,Action prepare)

@@ -115,8 +115,46 @@ namespace Fm24Editor
             catch(InvalidDataException){return true;}
         }
 
+        static void CheckPartialClubRefresh(Action<bool,string> check)
+        {
+            var game=new Fixture();
+            var layout=game.Layout;
+            var promoted=game.Person(0x20000,1,Fixture.Youth,Fixture.First);
+            var released=game.Person(0x22000,2,Fixture.First,Fixture.First);
+            var stale=game.Person(0x24000,3,Fixture.First,Fixture.First);
+            game.Roster(Fixture.First,Fixture.FirstEntries,released,stale);
+            game.Roster(Fixture.Youth,Fixture.YouthEntries,promoted);
+            var cached=game.Reader().ReadClub(game.Home,new[]{promoted,released,stale},game.Today).Refreshed.Values.ToArray();
+
+            game.Assign(game.Root(promoted),promoted.Person,Fixture.First,Fixture.First);
+            game.Q(released.Person+layout.PersonContract,0);
+            game.I(stale.Person+FmLayout.Uid,303); // Reused object no longer identifies the cached person.
+            var unconfirmed=game.Person(0x26000,4,Fixture.Youth,Fixture.First);
+            game.Q(unconfirmed.Person+layout.PersonContract,0xDEAD0);
+            game.Roster(Fixture.First,Fixture.FirstEntries,promoted);
+            game.Roster(Fixture.Youth,Fixture.YouthEntries,unconfirmed);
+            game.Reads.Clear();
+            var update=game.Reader().ReadClub(game.Home,cached,game.Today);
+            var merged=update.Merge(cached);
+            check(game.Reads.Contains(game.Home.Addr+0x18) && game.Reads.Contains(Fixture.First+0x38) &&
+                game.Reads.Contains(Fixture.Youth+0x38) && !game.Reads.Contains(layout.Module+layout.PlayerDirectory),
+                "the lightweight refresh reads current club and team vectors without the global player index");
+            check(update.Refreshed[1].Roster.Team==Fixture.First && update.CurrentPlayers==1 &&
+                update.Refreshed[2].Club==0 && update.Refreshed[2].Roster.Team==0,
+                "promotion reads the current playing team and a released player's stale team pointer is excluded");
+            check(update.UnrecognizedRoots==1 && update.UnconfirmedKnown==1 && update.Removed.SetEquals(new[]{3}) &&
+                merged.All(p=>p.Uid!=4 && p.Uid!=303) && update.Notice.Contains("未收录") &&
+                update.Notice.Contains("重新挂接并扫描"),"one unconfirmed newcomer is skipped, a stale identity is excluded, and the other rows publish");
+            var index=new PlayerRosterIndex(cached);
+            index.Apply(update);
+            var youth=GrowthRosterView.Choices(update.Directory,game.Home).Single(choice=>choice.Team==Fixture.Youth);
+            check(index.ForClub(game.Home.Addr).Single().Uid==1 && !index.ForScope(update.Directory,youth).Any(),
+                "club and division views use the same refreshed player index");
+        }
+
         public static void Run(Action<bool,string> check)
         {
+            CheckPartialClubRefresh(check);
             var game=new Fixture();
             var stay=game.Person(0x20000,1,Fixture.First,Fixture.First);
             var sale=game.Person(0x22000,2,Fixture.First,Fixture.First);
@@ -155,6 +193,8 @@ namespace Fm24Editor
             var update=game.Reader().ReadClub(game.Home,initial.Merge(cached),game.Today);
             var merged=update.Merge(cached);
             check(update.CurrentPlayers==4 && merged.Count==7 && merged.Count(p=>p.Uid==4)==1,"local refresh upserts both transfer-ins and previously unscanned players by UID");
+            check(update.NewlyVerified==2 && update.Notice.Contains("未收录") && update.Notice.Contains("重新挂接并扫描"),
+                "new records with confirmed live objects are reported separately from outstanding pointers");
             check(!game.Reads.Contains(Fixture.Away+layout.TeamPlayers) && !game.Reads.Contains(layout.Module+layout.PlayerDirectory),"ordinary refresh does not read unrelated squads or search the global index");
             check(update.Refreshed[2].Club==game.Other.Addr && !oldPreview.Matches(game.Read,()=>day),"permanent transfer updates the global reference and invalidates its old preview");
             check(update.Refreshed[3].Roster.ContractClub==game.Home.Addr && update.Refreshed[3].Roster.Loan==GrowthLoanState.Active,"the parent's outgoing loan is retained with verified contract and playing side");

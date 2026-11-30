@@ -13,7 +13,8 @@ namespace Fm24Editor
         readonly GrowthOptions roles;
         readonly DualRoleSelector selector=new DualRoleSelector("Optimizer");
         readonly ComboBox mode=new ComboBox{Name="OptimizationMode",Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList};
-        readonly CheckBox raise=new CheckBox{Name="OptimizationUsePa",AutoSize=true,Anchor=AnchorStyles.Left};
+        readonly ComboBox caMode=new ComboBox{Name="OptimizationCaMode",DropDownStyle=ComboBoxStyle.DropDownList};
+        readonly NumericUpDown targetCa=new NumericUpDown{Name="OptimizationTargetCa",AccessibleName="目标 CA",Width=85};
         readonly Button switchMode=new Button{Name="OptimizationSwitchMode",Text="切换到重新分配",AutoSize=true,Anchor=AnchorStyles.Left};
         readonly CheckBox changesOnly=new CheckBox{Name="OptimizationChangesOnly",Text="只看改动",Checked=true,AutoSize=true};
         readonly DataGridView grid=new WorkspaceGrid{Name="OptimizationComparison",Dock=DockStyle.Fill,ReadOnly=true,
@@ -27,11 +28,11 @@ namespace Fm24Editor
         Action layoutSettings;
         public GrowthOptions RoleOptions {get{return roles.Clone();}}
         public AttributeOptimizationMode SelectedMode {get{return (AttributeOptimizationMode)mode.SelectedIndex;}}
-        public bool RaiseToPotential {get{return raise.Checked;}}
+        public int? RequestedTargetCa {get{return caMode.SelectedIndex==1?(int?)targetCa.Value:null;}}
         public event Func<bool> RestoreRequested;
         public event Func<AttributeOptimizationResult,bool> ApplyRequested;
         public AttributeOptimizationDialog(Player player,GrowthStep frame,GrowthOptions options,
-            AttributeOptimizationMode initial=AttributeOptimizationMode.Preserve,bool raiseToPotential=false)
+            AttributeOptimizationMode initial=AttributeOptimizationMode.Preserve,int? requestedCa=null)
         {
             this.frame=frame;roles=options.Clone();Name="AttributeOptimizationDialog";
             MainForm.StyleWorkspaceDialog(this,"一键属性优化");
@@ -49,17 +50,29 @@ namespace Fm24Editor
             var settingsScroll=new Panel{Name="OptimizationSettingsScroll",Dock=DockStyle.Fill,AutoScroll=true,TabIndex=0};
             var settings=new Panel{Name="OptimizationSettings",Margin=Padding.Empty,Padding=new Padding(0,0,0,4)};
             selector.Dock=mode.Dock=DockStyle.None;
-            selector.TabIndex=0;mode.TabIndex=1;raise.TabIndex=2;switchMode.TabIndex=3;
+            selector.TabIndex=0;mode.TabIndex=1;caMode.TabIndex=2;switchMode.TabIndex=4;
             selector.Bind(roles,frame.Positions,true);
             mode.Items.AddRange(new object[]{"保留特点：不降低现有属性","重新分配：允许属性升降"});mode.SelectedIndex=(int)initial;
-            raise.Enabled=AttributeOptimizer.CanRaiseToPotential(frame);
-            raise.Checked=raise.Enabled && raiseToPotential;
-            raise.Text="同时升到 PA（"+potential+"）";
+            int ceiling=AttributeOptimizer.MaximumTargetCa(frame);
+            bool canRaise=ceiling>frame.Ca;
+            caMode.Items.AddRange(new object[]{"保持当前 CA（仅重塑属性）","调整目标 CA"});
+            caMode.SelectedIndex=canRaise && requestedCa.HasValue?1:0;
+            caMode.Enabled=canRaise;
+            targetCa.Maximum=ceiling;targetCa.Minimum=frame.Ca;
+            targetCa.Value=Math.Max(frame.Ca,Math.Min(ceiling,requestedCa??frame.Ca));
+            targetCa.Enabled=caMode.SelectedIndex==1;
+            var usePa=new Button{Name="OptimizationSetPa",Text="设为 PA",AutoSize=true,Enabled=canRaise,TabIndex=1};
+            MainForm.StyleButton(usePa);
+            var caInputs=new FlowLayoutPanel{Name="OptimizationTargetControls",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=true,TabIndex=3};
+            targetCa.Anchor=AnchorStyles.Left;
+            caInputs.Controls.Add(targetCa);caInputs.Controls.Add(usePa);
             MainForm.StyleButton(switchMode);
             var hint=new Label{Name="OptimizationSettingsHint",AutoSize=true,Padding=new Padding(0,6,0,4),ForeColor=MainForm.UiMuted,Text="按培养预设分层。实际位置、熟练度和双脚计入估算，定位球保持原值。"};
-            var restore=new Button{Name="RestoreFromEarlySave",Text="恢复默认／开档属性…",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=4};MainForm.StyleButton(restore);
-            var reload=new Button{Name="OptimizationReload",Text="重新读取球员资料",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=5};MainForm.StyleButton(reload);
-            var fields=new Control[]{new Label{Text="有球与无球角色",AutoSize=true},selector,mode,raise,switchMode,hint,restore,reload};
+            if(roles.LimitsUnselected)hint.Text+=" 本次仅调整自选范围内的可计费属性。";
+            var restore=new Button{Name="RestoreFromEarlySave",Text="恢复默认／开档属性…",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=5};MainForm.StyleButton(restore);
+            var reload=new Button{Name="OptimizationReload",Text="重新读取球员资料",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=6};MainForm.StyleButton(reload);
+            var fields=new Control[]{new Label{Text="有球与无球角色",AutoSize=true},selector,mode,caMode,caInputs,switchMode,hint,restore,reload};
             foreach(var field in fields)field.Anchor=AnchorStyles.Top|AnchorStyles.Left;
             settings.Controls.AddRange(fields);
             settingsScroll.Controls.Add(settings);
@@ -84,7 +97,7 @@ namespace Fm24Editor
                         int available=Math.Max(1,width-settings.Padding.Horizontal-margin.Horizontal);
                         if(field==hint)hint.MaximumSize=new Size(available,0);
                         var preferred=field.GetPreferredSize(new Size(available,0));
-                        bool fullWidth=field==selector || field==mode;
+                        bool fullWidth=field==selector || field==mode || field==caMode || field==caInputs;
                         int height=field==selector?selector.Height:preferred.Height;
                         field.SetBounds(settings.Padding.Left+margin.Left,top+margin.Top,
                             fullWidth?available:Math.Min(available,preferred.Width),height);
@@ -144,13 +157,17 @@ namespace Fm24Editor
             selector.Changed+=(inside,outside,weight)=>{roles.Profile=inside;roles.DefendingProfile=outside;roles.PossessionWeight=weight;RefreshPlan();};
             mode.SelectedIndexChanged+=delegate{RefreshPlan();};
             changesOnly.CheckedChanged+=delegate{DrawComparison(Plan);};
-            raise.CheckedChanged+=delegate{RefreshPlan();};
+            caMode.SelectedIndexChanged+=delegate{targetCa.Enabled=caMode.SelectedIndex==1;RefreshPlan();};
+            targetCa.ValueChanged+=delegate{if(caMode.SelectedIndex==1)RefreshPlan();};
+            usePa.Click+=delegate{targetCa.Value=targetCa.Maximum;caMode.SelectedIndex=1;};
             switchMode.Click+=delegate{mode.SelectedIndex=(int)AttributeOptimizationMode.Redistribute;};
             restore.Click+=delegate{if(RestoreRequested!=null && RestoreRequested()){DialogResult=DialogResult.OK;Close();}};
             reload.Click+=delegate{DialogResult=DialogResult.Retry;Close();};apply.Click+=delegate
             {
-                if(Plan==null || ApplyRequested==null)return;
-                try{if(ApplyRequested(Plan)){DialogResult=DialogResult.OK;Close();}}
+                var preview=Plan;
+                if(preview==null || !preview.CanApply || ApplyRequested==null)return;
+                if(preview.TargetCa!=(RequestedTargetCa??frame.Ca)){RefreshPlan();return;}
+                try{if(ApplyRequested(preview)){DialogResult=DialogResult.OK;Close();}}
                 catch(Exception ex){failed=true;summary.Text=ex.Message+"\n请重新读取后再生成方案。";apply.Enabled=false;}
             };
             RefreshPlan();
@@ -178,18 +195,17 @@ namespace Fm24Editor
             Plan=null;apply.Enabled=false;canSwitchMode=false;
             try
             {
-                var plan=AttributeOptimizer.Create(frame,roles,(AttributeOptimizationMode)mode.SelectedIndex,raise.Checked);
+                var plan=AttributeOptimizer.Create(frame,roles,(AttributeOptimizationMode)mode.SelectedIndex,RequestedTargetCa);
                 DrawComparison(plan);
                 DrawTiers(plan);
                 Plan=plan;apply.Enabled=!failed && plan.CanApply;
-                bool canPreserveAtPa=!raise.Checked && raise.Enabled && plan.BeforeRca<=frame.RawPa;
-                canSwitchMode=plan.Mode==AttributeOptimizationMode.Preserve && plan.Conflict!=null && !canPreserveAtPa;
+                canSwitchMode=plan.Mode==AttributeOptimizationMode.Preserve && plan.Conflict!=null;
                 summary.ForeColor=plan.Conflict==null?MainForm.UiMuted:MainForm.UiWarningInk;
-                string headroom=plan.Conflict==null?"     剩余额度 "+plan.Remaining+" 点":
+                string headroom=plan.Conflict==null?"     未分配余量 "+plan.Remaining+" 点":
                     plan.Mode==AttributeOptimizationMode.Preserve?"     原属性超额 "+(-plan.Remaining)+" 点":"";
-                summary.Text="CA "+plan.SourceCa+" → "+plan.TargetCa+"     整套属性估算 "+plan.BeforeRca+" → "+plan.AfterRca+
+                summary.Text="CA "+plan.SourceCa+" → "+plan.TargetCa+"     估算 RCA "+plan.BeforeRca+" → "+plan.AfterRca+
                     headroom+"\n"+
-                    (plan.Conflict??("提高 "+plan.Increased+" 项，降低 "+plan.Decreased+" 项。计费位置 "+
+                    (plan.Conflict??("提高 "+plan.Increased+" 项，降低 "+plan.Decreased+" 项，余量补足 "+plan.FilledAttributes.Count()+" 项。计费位置 "+
                     Zh.Z(FmLayout.Positions[plan.AfterSlot])+"。"+(apply.Enabled?"":"当前无需调整。")))+
                     (Math.Max(plan.BeforeRca,plan.AfterRca)>200?"\n游戏推荐 CA 最高显示 200。此处列出未封顶的估算。":"\n可在游戏内对照同一球员的推荐 CA。");
             }
@@ -236,6 +252,11 @@ namespace Fm24Editor
                 if(preferred.Length>0)lines.Add("蓝档达标后 18–20 优先项  "+string.Join("、",preferred));
             }
             lines.Add("");
+            var filled=plan.FilledAttributes.ToArray();
+            lines.Add("按权重补足 "+filled.Length+" 项  |  估算 RCA "+plan.BeforeFillRca+" → "+plan.AfterRca);
+            lines.AddRange(filled.Select(i=>AttributeName(i)+"  "+Display(plan.BeforeFill[i])+" → "+Display(plan.After[i])+
+                "（+"+Display(plan.After[i]-plan.BeforeFill[i])+"）"));
+            lines.Add("");
             lines.Add("被压低项 "+plan.Decreased+" 项");
             lines.AddRange(Enumerable.Range(0,54).Where(i=>plan.After[i]<plan.Before[i])
                 .Select(i=>AttributeName(i)+"  "+Display(plan.Before[i])+" → "+Display(plan.After[i])));
@@ -260,6 +281,7 @@ namespace Fm24Editor
                 var tier=plan.Tiers.TierOf(i);
                 string basis=GrowthProfile.IsSetPiece(i)?"定位球保留":RoleAttributeTiers.Label(tier);
                 if(tier!=AttributeTier.Protected && plan.Profile.WithinTierPriority(i)>0)basis+=" · 档内优先";
+                if(plan.After[i]>plan.BeforeFill[i])basis+=" · 余量 +"+Display(plan.After[i]-plan.BeforeFill[i]);
                 int row=grid.Rows.Add(AttributeName(i),Display(plan.Before[i]),Display(plan.After[i]),
                     (delta>0?"+":"")+Display(delta),basis);
                 grid.Rows[row].Cells[3].Style.ForeColor=delta<0?MainForm.UiErrorInk:delta>0?MainForm.UiSuccessInk:MainForm.UiMuted;
@@ -278,7 +300,7 @@ namespace Fm24Editor
             StopGrow("打开一键属性优化，先停止自动成长");
             var options=(selectedRoles??OptionsFor(player)).Clone();
             var mode=AttributeOptimizationMode.Preserve;
-            bool raiseToPotential=false;
+            int? requestedCa=null;
             try
             {
                 while(true)
@@ -286,12 +308,12 @@ namespace Fm24Editor
                     player=RefreshSelectedPlayer(player);
                     var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,player,PlayerGuards(player),true);
                     var currentPlayer=player;
-                    using(var dialog=new AttributeOptimizationDialog(player,frame,options,mode,raiseToPotential))
+                    using(var dialog=new AttributeOptimizationDialog(player,frame,options,mode,requestedCa))
                     {
                         dialog.ApplyRequested+=plan=>SaveAttributeOptimization(currentPlayer,frame,plan);
                         dialog.RestoreRequested+=()=>OpenEarlySaveRestore(dialog,currentPlayer,frame);
                         var result=dialog.ShowDialog(this);
-                        options=dialog.RoleOptions;mode=dialog.SelectedMode;raiseToPotential=dialog.RaiseToPotential;
+                        options=dialog.RoleOptions;mode=dialog.SelectedMode;requestedCa=dialog.RequestedTargetCa;
                         if(result==DialogResult.Retry)continue;
                         if(result==DialogResult.OK){if(loadedPlayer!=null && loadedPlayer.Uid==player.Uid)LoadPlayer(player);RefreshGrow();}
                         break;

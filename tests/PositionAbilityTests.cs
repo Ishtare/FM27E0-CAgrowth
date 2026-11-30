@@ -53,9 +53,9 @@ namespace Fm24Editor
                         plan.After.SequenceEqual(attrs) && !plan.CanApply),"absolute budget at every real position and CA band");
                     if(plan.Conflict==null) AttributeOptimizer.Validate(plan);
                 }
-                if(AttributeOptimizer.CanRaiseToPotential(frame))
+                if(AttributeOptimizer.MaximumTargetCa(frame)>frame.Ca)
                 {
-                    var toPa=AttributeOptimizer.Create(frame,new GrowthOptions(),AttributeOptimizationMode.Preserve,true);
+                    var toPa=AttributeOptimizer.Create(frame,new GrowthOptions(),AttributeOptimizationMode.Preserve,frame.RawPa);
                     check(toPa.TargetCa==200 && toPa.Decreased==0 &&
                         (toPa.BeforeRca<=200 ? toPa.CanApply && toPa.AfterRca<=200 : !toPa.CanApply),
                         "PA preview handles retained and overspent distributions at actual position "+slot);

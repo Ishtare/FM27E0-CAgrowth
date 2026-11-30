@@ -197,6 +197,12 @@ namespace Fm24Editor
                 int modeText=mode.Items.Cast<object>().Max(item=>TextRenderer.MeasureText(item.ToString(),mode.Font).Width);
                 check(mode.Height>=mode.PreferredHeight && mode.Width>=modeText+SystemInformation.VerticalScrollBarWidth,
                     context+" renders the native mode choices in full");
+                var caMode=(ComboBox)Named(settings,"OptimizationCaMode");
+                var caInputs=Named(settings,"OptimizationTargetControls");
+                CheckContained(check,caInputs,context+" target CA",caInputs.Controls.Cast<Control>().ToArray());
+                check(caMode.Height>=caMode.PreferredHeight &&
+                    caMode.Width>=caMode.Items.Cast<object>().Max(item=>TextRenderer.MeasureText(item.ToString(),caMode.Font).Width)+
+                    SystemInformation.VerticalScrollBarWidth,context+" renders both CA choices in full");
                 var roles=(DualRoleSelector)Named(settings,"OptimizerDualRoleSelector");
                 var phases=(TabControl)Named(roles,"OptimizerRolePhaseTabs");
                 SelectPage(phases,1);

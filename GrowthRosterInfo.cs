@@ -115,7 +115,7 @@ namespace Fm24Editor
             try
             {
                 var r=new EligibilityReader(read);if(r.Ptr(address)!=layout.Module+layout.TeamVt)throw new InvalidDataException("球队类型不匹配");
-                ulong club=r.Ptr(address+0x30);ClubName(r,club);
+                ulong club=r.Ptr(address+layout.TeamClub);ClubName(r,club);
                 var team=new GrowthTeam{Address=address,Club=club};
                 if(layout.Labels){team.Classification=r.Int(address+0x28);team.AgeLimit=r.Byte(address+0x2C);}
                 team.First=team.Classification==0 && team.AgeLimit==100;
@@ -134,10 +134,10 @@ namespace Fm24Editor
                 var r=new EligibilityReader(read);ulong vt=r.Ptr(player.Person);
                 if(vt!=layout.Module+(player.Extra==0?layout.PersonVt:layout.CoachVt) || r.Int(player.Person+FmLayout.Uid)!=player.Uid)
                     throw new InvalidDataException("人物身份已变化");
-                info.Team=r.Ptr(player.Tail-layout.TeamBefore);var current=Team(info.Team);
-                if(current!=null)info.PlayingClub=current.Club;
                 ulong contract=r.Ptr(player.Person+layout.PersonContract);
                 if(contract==0){info.Note="无有效合同；不根据残留球队指针判定租借";return info;}
+                info.Team=r.Ptr(player.Tail-layout.TeamBefore);var current=Team(info.Team);
+                if(current!=null)info.PlayingClub=current.Club;
                 if(r.Ptr(contract)!=layout.Module+layout.ContractVt || r.Ptr(contract+8)!=player.Person)
                     throw new InvalidDataException("合同归属未通过检查");
                 info.Contract=contract;info.ContractTeam=r.Ptr(contract+layout.ContractTeam);
@@ -178,12 +178,8 @@ namespace Fm24Editor
             try
             {
                 var r=new EligibilityReader(read);ClubName(r,club.Addr);
-                var header=r.Bytes(club.Addr+layout.ClubTeams,24);ulong begin=BitConverter.ToUInt64(header,0),end=BitConverter.ToUInt64(header,8),cap=BitConverter.ToUInt64(header,16);
-                if(begin==0 && end==0)return;
-                if(begin<0x10000 || end<begin || cap<end || (end-begin)%8!=0 || (cap-begin)%8!=0 || cap-begin>64*8)
-                    throw new InvalidDataException("分队列表异常");
-                var bytes=r.Bytes(begin,(int)(end-begin));var list=new List<GrowthTeam>();
-                for(int i=0;i<bytes.Length;i+=8){var team=Team(BitConverter.ToUInt64(bytes,i));if(team!=null && list.All(t=>t.Address!=team.Address))list.Add(team);}
+                var teams=ClubRosterReader.ReadSquadVector(r,club.Addr+layout.ClubTeams,64,"俱乐部分队");
+                var list=teams.Distinct().Select(Team).Where(team=>team!=null).ToList();
                 if(r.Matches(read))result.ClubTeams[club.Addr]=list;
             }
             catch{}

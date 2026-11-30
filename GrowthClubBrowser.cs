@@ -151,6 +151,13 @@ namespace Fm24Editor
         {
             var selected=GrowthBrowseClubs();
             var scope=growSquadFilter.SelectedItem as GrowthSquadChoice;
+            if(scope!=null && scope.Kind==GrowthSquadKind.Related)
+            {
+                var related=clubs.FirstOrDefault(c=>c.Addr==scope.Club);
+                if(related!=null)RefreshLocalClub(related);
+                else ShowOperationFeedback(FeedbackKind.Information,"当前关联俱乐部尚未收录。请重新挂接并扫描。");
+                return;
+            }
             var source=scope==null?null:selected.FirstOrDefault(c=>c.Addr==scope.SourceClub);
             if(source!=null || selected.Count==1){RefreshLocalClub(source??selected[0]);return;}
             if(selected.Count==0)return;

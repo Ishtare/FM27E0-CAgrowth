@@ -175,8 +175,11 @@ namespace Fm24Editor
                 var mode=Named<ComboBox>(optimizer,"OptimizationMode");
                 CheckDialog(check,optimizer,Named<Button>(optimizer,"ApplyAttributeOptimization"),mode,form.Font);
                 var roles=Named<DualRoleSelector>(optimizer,"OptimizerDualRoleSelector");
+                var caMode=Named<ComboBox>(optimizer,"OptimizationCaMode");
+                var target=Named<NumericUpDown>(optimizer,"OptimizationTargetCa");
+                var setPa=Named<Button>(optimizer,"OptimizationSetPa");
                 check(optimizer.Text=="一键属性优化" && roles.TabIndex<mode.TabIndex &&
-                    mode.TabIndex<Named<CheckBox>(optimizer,"OptimizationUsePa").TabIndex &&
+                    mode.TabIndex<caMode.TabIndex && caMode.TabIndex<target.Parent.TabIndex && target.TabIndex<setPa.TabIndex &&
                     roles.InPosition.TabIndex<roles.InRole.TabIndex && roles.OutPosition.TabIndex<roles.OutRole.TabIndex,
                     "optimization selects phase roles before allocation mode and potential");
                 CheckGrid(check,Named<DataGridView>(optimizer,"OptimizationComparison"),"optimization comparison");

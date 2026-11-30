@@ -52,6 +52,16 @@ namespace Fm24Editor
                 check(lblStatus.Text.Contains("名单已刷新"),"offline team refreshed: "+club.Name+" "+lblStatus.Text);
             }
             FilterGrowClubs();
+            growthDirectory.Related[first.Addr]=new List<GrowthRelatedClub>{new GrowthRelatedClub{Club=como.Addr}};
+            lstGrowClubs.SelectedItem=first;
+            RebuildGrowthScopes();
+            growSquadFilter.SelectedItem=growSquadFilter.Items.Cast<GrowthSquadChoice>().Single(choice=>choice.Kind==GrowthSquadKind.Related);
+            ClickGrowthTestButton(btnRefreshGrowth);
+            PerformanceMaintenanceTests.PumpUntil(()=>!rosterRefreshing);
+            check(lblStatus.Text.StartsWith(como.Name+" 名单已刷新"),"refresh from an affiliate view reads the affiliate rather than the parent");
+            growthDirectory.Related.Remove(first.Addr);
+            RebuildGrowthScopes();
+            LoadGrow();
             Func<int,DataGridViewRow> row=uid=>gridGrow.Rows.Cast<DataGridViewRow>().Single(r=>((Player)r.Tag).Uid==uid);
             Func<int[]> visible=()=>gridGrow.Rows.Cast<DataGridViewRow>().Select(r=>((Player)r.Tag).Uid).OrderBy(id=>id).ToArray();
             Action<int,bool> watch=(uid,on)=>row(uid).Cells[0].Value=on;

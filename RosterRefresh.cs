@@ -39,6 +39,20 @@ namespace Fm24Editor
         public readonly HashSet<int> Removed=new HashSet<int>();
         public GrowthDirectory Directory;
         public int CurrentPlayers;
+        public int NewlyVerified, UnrecognizedRoots, UnconfirmedKnown;
+
+        public string Notice
+        {
+            get
+            {
+                var lines=new List<string>();
+                if(NewlyVerified>0)lines.Add("发现 "+NewlyVerified+" 名扫描名单未收录的球员，已从实时对象核实。");
+                if(UnrecognizedRoots>0)lines.Add("有 "+UnrecognizedRoots+" 个未收录的球员指针未通过核验，已跳过。");
+                if(UnconfirmedKnown>0)lines.Add("有 "+UnconfirmedKnown+" 条原有球员记录未能确认，已移出当前名单。");
+                if(lines.Count>0)lines.Add("如需核对完整名单，请重新挂接并扫描。");
+                return string.Join(Environment.NewLine,lines);
+            }
+        }
 
         public List<Player> Merge(IEnumerable<Player> previous)
         {
@@ -78,37 +92,48 @@ namespace Fm24Editor
             if(teams.Length==0 && club.Team!=0)
                 throw new InvalidDataException("俱乐部分队资料尚未就绪，请稍后刷新。");
             var seenRoots=new HashSet<ulong>();
+            var rejectedRoots=new HashSet<ulong>();
             foreach(ulong team in teams.Where(t=>t!=0).Distinct())
             {
                 if(frame.Ptr(team)!=layout.Module+layout.TeamVt)
                     throw new InvalidDataException("分队类型未通过检查，请稍后刷新。");
                 ulong owner=frame.Ptr(team+layout.TeamClub);
-                if(owner<0x10000 || frame.Ptr(owner)!=layout.Module+layout.ClubVt)
+                if(owner<0x10000 || frame.Ptr(owner)!=layout.Module+layout.ClubVt || frame.Int(owner+FmLayout.Uid)<=0)
                     throw new InvalidDataException("分队归属未通过检查，请稍后刷新。");
                 foreach(ulong root in ReadSquadVector(frame,team+layout.TeamPlayers,500,"球队名单"))
                 {
                     if(root==0 || !seenRoots.Add(root))continue;
-                    Add(update,ReadRoot(frame,root,0));
+                    Player player;
+                    try { player=ReadRoot(frame,root,0); }
+                    catch(InvalidDataException) { rejectedRoots.Add(root); continue; }
+                    Add(update,player);
                 }
             }
 
             var sideSet=new HashSet<ulong>(teams);
             var localUids=new HashSet<int>(update.Refreshed.Keys);
-            var unresolved=new HashSet<int>();
-            foreach(var old in previous.Where(p=>p.Uid>0 && WasInClub(p,club.Addr,sideSet)))
+            var knownUids=new HashSet<int>();
+            foreach(var old in previous)
             {
-                if(localUids.Contains(old.Uid))continue;
-                if(HasCurrentIdentity(old))Add(update,ReadPerson(frame,old.Person,old.Extra,old.Uid));
-                else unresolved.Add(old.Uid);
-            }
-            unresolved.ExceptWith(update.Refreshed.Keys);
-            foreach(var entry in FindPlayers(frame,unresolved,allowMissing:true))
-            {
-                if(entry.Value==0)update.Removed.Add(entry.Key);
-                else Add(update,ReadRoot(frame,entry.Value,entry.Key));
+                if(old.Uid<=0)continue;
+                knownUids.Add(old.Uid);
+                if(old.Tail>=layout.PlayerBefore && rejectedRoots.Remove(old.Tail-layout.PlayerBefore))
+                {
+                    if(!localUids.Contains(old.Uid))update.Removed.Add(old.Uid);
+                    continue;
+                }
+                if(localUids.Contains(old.Uid) || !WasInClub(old,club.Addr,sideSet))continue;
+                Player player;
+                try { player=ReadRoot(frame,old.Tail-layout.PlayerBefore,old.Uid); }
+                catch(InvalidDataException) { update.Removed.Add(old.Uid); continue; }
+                Add(update,player);
             }
 
+            update.Removed.ExceptWith(update.Refreshed.Keys);
+            update.UnconfirmedKnown=update.Removed.Count;
+            update.UnrecognizedRoots=rejectedRoots.Count;
             Finish(update,frame,new[]{club},today);
+            update.NewlyVerified=update.Refreshed.Keys.Count(uid=>!knownUids.Contains(uid));
             update.CurrentPlayers=update.Refreshed.Values.Count(p=>p.Club==club.Addr);
             return update;
         }
@@ -121,7 +146,7 @@ namespace Fm24Editor
             if(HasCurrentIdentity(previous))current=ReadPerson(frame,previous.Person,previous.Extra,previous.Uid,false);
             else
             {
-                var found=FindPlayers(frame,new HashSet<int>{previous.Uid},allowMissing:false);
+                var found=FindPlayers(frame,new HashSet<int>{previous.Uid});
                 current=ReadRoot(frame,found[previous.Uid],previous.Uid,false);
             }
             Add(update,current);
@@ -167,6 +192,8 @@ namespace Fm24Editor
 
         Player ReadRoot(EligibilityReader frame,ulong root,int uid,bool requireOwnership=true)
         {
+            if(root<0x10000 || root>=AddressLimit-layout.PlayerBefore-layout.CoachExtra || root%8!=0)
+                throw new InvalidDataException("名单中的球员对象地址无效。");
             ulong person=root+layout.PlayerBefore;
             ulong extra=0;
             if(layout.PlayerRootVt!=0)
@@ -225,7 +252,7 @@ namespace Fm24Editor
             return club;
         }
 
-        static ulong[] ReadSquadVector(EligibilityReader frame,ulong address,int max,string label)
+        internal static ulong[] ReadSquadVector(EligibilityReader frame,ulong address,int max,string label)
         {
             var header=frame.Bytes(address,24);
             ulong begin=BitConverter.ToUInt64(header,0),end=BitConverter.ToUInt64(header,8),capacity=BitConverter.ToUInt64(header,16);
@@ -237,7 +264,7 @@ namespace Fm24Editor
             return Enumerable.Range(0,bytes.Length/8).Select(i=>BitConverter.ToUInt64(bytes,i*8)).ToArray();
         }
 
-        Dictionary<int,ulong> FindPlayers(EligibilityReader frame,HashSet<int> uids,bool allowMissing)
+        Dictionary<int,ulong> FindPlayers(EligibilityReader frame,HashSet<int> uids)
         {
             var found=new Dictionary<int,ulong>();
             if(uids.Count==0)return found;
@@ -248,23 +275,21 @@ namespace Fm24Editor
             ulong begin=BitConverter.ToUInt64(header,0),end=BitConverter.ToUInt64(header,8);
             if(begin<0x10000 || end<=begin || end>=AddressLimit || (end-begin)%8!=0 || end-begin>8UL*500000)
                 throw new InvalidDataException("球员索引尚未就绪，请稍后刷新。");
-            bool incomplete=false;
             for(ulong offset=0;offset<end-begin;offset+=65536)
             {
                 var data=frame.Bytes(begin+offset,(int)Math.Min(65536,end-begin-offset));
                 for(int i=0;i<data.Length;i+=8)
                 {
                     ulong root=BitConverter.ToUInt64(data,i);
-                    if(root==0)continue;
                     if(root<0x10000 || root>=AddressLimit-layout.PlayerBefore-layout.CoachExtra-16)
-                    {incomplete=true;continue;}
+                        continue;
                     var typeBytes=read(root,8);
-                    if(typeBytes==null || typeBytes.Length!=8){incomplete=true;continue;}
+                    if(typeBytes==null || typeBytes.Length!=8)continue;
                     ulong type=BitConverter.ToUInt64(typeBytes,0);
                     if(type!=layout.Module+layout.PlayerRootVt && type!=layout.Module+layout.CoachRootVt)continue;
                     ulong person=root+layout.PlayerBefore+(type==layout.Module+layout.CoachRootVt?layout.CoachExtra:0);
                     var uidBytes=read(person+FmLayout.Uid,4);
-                    if(uidBytes==null || uidBytes.Length!=4){incomplete=true;continue;}
+                    if(uidBytes==null || uidBytes.Length!=4)continue;
                     int uid=BitConverter.ToInt32(uidBytes,0);
                     if(!uids.Contains(uid))continue;
                     ulong other;
@@ -274,11 +299,7 @@ namespace Fm24Editor
                 }
             }
             foreach(int uid in uids.Where(uid=>!found.ContainsKey(uid)))
-            {
-                if(incomplete || !allowMissing)
-                    throw new InvalidDataException("未能在当前存档中确认球员 UID "+uid+"。");
-                found[uid]=0;
-            }
+                throw new InvalidDataException("未能在当前存档中确认球员 UID "+uid+"。");
             return found;
         }
     }

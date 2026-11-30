@@ -105,6 +105,7 @@ namespace Fm24Editor
         }
 
         public bool Counts(int index) { return slots.Any(s => Weights[index, Columns[s]] > 0); }
+        internal int WeightAt(int index,int slot) { return Weights[index,Columns[slot]]; }
 
         public int Estimate(byte[] attributes) { int slot; return Estimate(attributes, out slot); }
         public int Estimate(byte[] attributes, out int limitingSlot)

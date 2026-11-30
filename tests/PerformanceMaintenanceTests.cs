@@ -218,14 +218,17 @@ namespace Fm24Editor
                     Marshal.Copy(block,0,new IntPtr((long)player.Block),block.Length);
                     if(i<count-1)players.Add(player);
                 }
-                vector(team+FmLayout.TeamPlayers,start+0x1300,roots);
+                vector(team+FmLayout.TeamPlayers,start+0x1300,roots.Concat(new[]{start+0x3500}).ToArray());
                 var chosen=new GrowTarget{P=players[0],ScopeClub=club.Addr,Options=new GrowthOptions{Mode=GrowthMode.CaOnly},Elapsed=3};
                 growWatch.Add(chosen.P.Person,chosen);
                 RefreshLocalClub(club);
                 check(rosterRefreshing,"manual refresh returns to the window while reading");
                 PerformanceMaintenanceTests.PumpUntil(()=>!rosterRefreshing);
                 check(GrowthPlayer(count+99)!=null && players.Count==count,"the normal refresh action publishes a new signing: "+lblStatus.Text);
+                check(lblStatus.Text.Contains("未收录的球员指针") && lblStatus.Text.Contains("重新挂接并扫描"),
+                    "the roster action reports an unverified pointer while publishing the confirmed rows");
                 check(growWatch.Count==1 && growWatch.Values.Single()==chosen && chosen.Elapsed==3,"arrival and refresh preserve only manual selections and progress");
+                vector(team+FmLayout.TeamPlayers,start+0x1300,roots);
                 loadedPlayer=GrowthPlayer(100);
                 var draft=new byte[]{3,4,5};
                 loadedBlock=draft;
