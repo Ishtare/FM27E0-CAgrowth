@@ -29,7 +29,7 @@ namespace Fm24Editor
             foreach(var item in plan)
             {
                 var change=new Change{Addr=item.Address,Old=(byte[])item.Before.Clone(),New=(byte[])item.After.Clone(),What=item.Label,When=DateTime.Now,Guard=guard,Group=group};
-                changes.Add(change);lstLog.Items.Add(change);
+                AddOrdinaryChange(change);
                 try{File.AppendAllText(logPath,change.When.ToString("yyyy-MM-dd HH:mm:ss")+"  "+change.What+"  @"+change.Addr.ToString("X")+" "+BitConverter.ToString(change.Old)+" -> "+BitConverter.ToString(change.New)+Environment.NewLine);}catch{}
             }
             return true;

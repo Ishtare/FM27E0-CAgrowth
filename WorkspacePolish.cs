@@ -10,6 +10,9 @@ namespace Fm24Editor
     {
         static readonly Color FrameColor=Color.FromArgb(194,204,217);
         internal Func<bool> OpenSelectedResult { get; set; }
+        internal Func<bool> ToggleCurrentResultCheck { get; set; }
+        internal bool UpdatingRows { get; private set; }
+        internal event EventHandler RowsUpdated;
 
         public WorkspaceGrid()
         {
@@ -26,13 +29,33 @@ namespace Fm24Editor
         }
 
         protected override bool ProcessDialogKey(Keys keyData)
-        {return OpenResultOnEnter(keyData) || base.ProcessDialogKey(keyData);}
+        {return HandleResultKey(keyData) || base.ProcessDialogKey(keyData);}
 
         protected override bool ProcessDataGridViewKey(KeyEventArgs e)
-        {return OpenResultOnEnter(e.KeyData) || base.ProcessDataGridViewKey(e);}
+        {return HandleResultKey(e.KeyData) || base.ProcessDataGridViewKey(e);}
 
-        bool OpenResultOnEnter(Keys key)
-        {return key==Keys.Enter && OpenSelectedResult!=null && OpenSelectedResult();}
+        bool HandleResultKey(Keys key)
+        {
+            if (key == Keys.Space && ToggleCurrentResultCheck != null) return ToggleCurrentResultCheck();
+            return key == Keys.Enter && OpenSelectedResult != null && OpenSelectedResult();
+        }
+
+        internal void UpdateRows(Action update)
+        {
+            if (UpdatingRows) { update(); return; }
+            DoubleBuffered = true;
+            UpdatingRows = true;
+            SuspendLayout();
+            try { update(); }
+            finally
+            {
+                ResumeLayout(false);
+                UpdatingRows = false;
+                Invalidate();
+                var handler = RowsUpdated;
+                if (handler != null) handler(this, EventArgs.Empty);
+            }
+        }
     }
 
     partial class MainForm
@@ -166,7 +189,8 @@ namespace Fm24Editor
         TabPage BuildReadableLogTab()
         {
             var page=new TabPage("变更记录");
-            var heading=new Label{Text="变更记录\n选中记录查看详情。成长与属性方案按整组撤销；被游戏更新的数据会拒绝覆盖。",Dock=DockStyle.Top,Height=60,Padding=new Padding(4,8,4,4),ForeColor=UiMuted};
+            var heading=new Label{Text="变更记录\n选中记录查看详情。普通记录仅可在原挂接会话和原存档中撤销，过期后可继续查阅。成长与属性方案按整组撤销。",Dock=DockStyle.Top,Height=60,Padding=new Padding(4,8,4,4),ForeColor=UiMuted};
+            WrapDockedLabel(heading);
             var detail=new TextBox{Name="ChangeDetails",Dock=DockStyle.Bottom,Height=110,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,BackColor=UiInset,Font=new Font(FontFamily.GenericMonospace,9)};
             lstLog.Font=Font;lstLog.FormattingEnabled=true;lstLog.Format+=(sender,e)=>{var change=e.ListItem as Change;if(change!=null)e.Value=(change.Undone?"[已撤销] ":"")+change.When.ToString("HH:mm:ss")+"  "+change.What;};
             lstLog.SelectedIndexChanged+=delegate{detail.Text=string.Join(Environment.NewLine,lstLog.SelectedItems.Cast<object>().Select(item=>item.ToString()).ToArray());};
@@ -199,6 +223,13 @@ namespace Fm24Editor
             StyleButton(search,WorkspaceButtonRole.Primary);search.Text="搜索名单";search.AutoSize=true;search.Width=110;
         }
 
+        FinderFilterBar FinderFilters(string name)
+        {
+            var bar = new FinderFilterBar();
+            WrappingBar(name, bar);
+            return bar;
+        }
+
         void AddFinderOpenButton<T>(FlowLayoutPanel bar,Button search,WorkspaceGrid results,string name,Action<T> open) where T:class
         {
             var button=new Button{Name=name,Text="打开资料",AutoSize=true,Width=100,Enabled=false};
@@ -219,7 +250,7 @@ namespace Fm24Editor
             button.Click+=delegate{results.OpenSelectedResult();};
             results.CellDoubleClick+=(sender,args)=>
             {
-                if(args.RowIndex<0)return;
+                if(args.RowIndex<0 || (args.ColumnIndex>=0 && results.Columns[args.ColumnIndex] is DataGridViewCheckBoxColumn))return;
                 var item=results.Rows[args.RowIndex].Tag as T;
                 if(item!=null)open(item);
             };

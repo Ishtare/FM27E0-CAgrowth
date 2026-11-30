@@ -136,7 +136,7 @@ namespace Fm24Editor
                             Func<bool> writeGuard=()=>{try{return guard() && CurrentGameDay()==today;}catch{return false;}};
                             if(!RetirementBatch.Apply(attached.Read,attached.Write,new System.Collections.Generic.List<RetirementWrite>{write},writeGuard,out error))throw new InvalidOperationException(error);
                             var change=new Change {Addr=address,Old=(byte[])old.Clone(),New=(byte[])data.Clone(),What=displayName+"："+what,When=DateTime.Now,Guard=guard};
-                            changes.Add(change);lstLog.Items.Add(change);
+                            AddOrdinaryChange(change);
                             try { File.AppendAllText(logPath,change.When.ToString("yyyy-MM-dd HH:mm:ss")+"  "+change.What+"  @"+address.ToString("X")+" "+BitConverter.ToString(old)+" -> "+BitConverter.ToString(data)+Environment.NewLine); } catch { }
                             personDetailsRevision++;
                             foreach(var player in players.Where(p=>p.Person==person)) {player.Born=date.Value.Date;PlayerNames.RememberBirthday(player,AppDomain.CurrentDomain.BaseDirectory);}

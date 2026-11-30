@@ -341,6 +341,8 @@ namespace Fm24Editor
                 GrowthFocusTests.Run(Check);
                 GrowthSelectionTests.Run(Check);
                 GrowthMultiplierTests.Run(Check);
+                BatchAgeTests.Run(Check);
+                WorkspaceWorkflowTests.Run(Check);
                 GrowthSupportTests.Run(Check);
                 GrowthLimitTests.Run(Check);
                 GrowthSquadTests.Run(Check);

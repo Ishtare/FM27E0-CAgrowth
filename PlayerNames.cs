@@ -103,16 +103,29 @@ namespace Fm24Editor
         }
         public static void RememberBirthday(Player player,string directory)
         {
-            if(player.FallbackName!=null)return; // Approximate/composed labels never become verified identity records.
-            if(player.ChineseName==null || !player.Born.HasValue || string.IsNullOrEmpty(player.NameSource))return;
-            var entry=new OfficialName {Uid=player.Uid,English=player.Name,Born=player.Born,Chinese=player.ChineseName,Aliases=player.NameAliases,Source=player.NameSource};
-            if(entries.Any(e=>e.Uid==entry.Uid && e.Born==entry.Born && e.English==entry.English && e.Chinese==entry.Chinese))return;
-            entries=entries.Concat(new[]{entry}).ToList();
+            RememberBirthdays(new[] { player }, directory);
+        }
+
+        public static void RememberBirthdays(IEnumerable<Player> players, string directory)
+        {
+            // Approximate/composed labels never become verified identity records.
+            var requested = players.Where(p => p.FallbackName == null && p.ChineseName != null && p.Born.HasValue && !string.IsNullOrEmpty(p.NameSource))
+                .Select(p => new OfficialName { Uid=p.Uid, English=p.Name, Born=p.Born, Chinese=p.ChineseName, Aliases=p.NameAliases, Source=p.NameSource }).ToArray();
+            if (requested.Length == 0) return;
+
+            var uids = new HashSet<int>(requested.Select(entry => entry.Uid));
+            Func<OfficialName, Tuple<int, DateTime?, string, string>> key = entry => Tuple.Create(entry.Uid, entry.Born, entry.English, entry.Chinese);
+            var known = new HashSet<Tuple<int, DateTime?, string, string>>(entries.Where(entry => uids.Contains(entry.Uid)).Select(key));
+            var additions = requested.Where(entry => known.Add(key(entry))).ToArray();
+            if (additions.Length == 0) return;
+            entries = entries.Concat(additions).ToList();
             try
             {
                 Func<string,string> cell=value=>(value??"").Replace('\t',' ').Replace('\r',' ').Replace('\n',' ');
                 string folder=Path.Combine(directory,"names");Directory.CreateDirectory(folder);
-                File.AppendAllText(Path.Combine(folder,"birthday-identities.tsv"),string.Join("\t",new[]{entry.Uid.ToString(CultureInfo.InvariantCulture),cell(entry.English),entry.Born.Value.ToString("yyyy-MM-dd"),cell(entry.Chinese),cell(entry.Aliases),cell(entry.Source)})+Environment.NewLine,Encoding.UTF8);
+                var lines = additions.Select(entry => string.Join("\t", new[] { entry.Uid.ToString(CultureInfo.InvariantCulture),
+                    cell(entry.English), entry.Born.Value.ToString("yyyy-MM-dd"), cell(entry.Chinese), cell(entry.Aliases), cell(entry.Source) }));
+                File.AppendAllLines(Path.Combine(folder,"birthday-identities.tsv"), lines, Encoding.UTF8);
             }
             catch(Exception ex){LoadNote="年龄修改后的姓名对应暂未保存："+ex.Message;}
         }

@@ -60,6 +60,40 @@ namespace Fm24Editor
             foreach(Control old in registrationHost.Controls.Cast<Control>().ToArray()){registrationHost.Controls.Remove(old);old.Dispose();}
             registrationHost.Controls.Add(BuildRegistrationContent(this,preferPlayer));PolishWorkspace(registrationHost);
         }
+
+        internal static void LoadLeagueOnFirstSelection(TabControl tabs, TabPage league, Action load)
+        {
+            EventHandler open = null;
+            open = delegate
+            {
+                if (tabs.SelectedTab != league) return;
+                tabs.SelectedIndexChanged -= open;
+                load();
+            };
+            tabs.SelectedIndexChanged += open;
+            open(tabs, EventArgs.Empty);
+        }
+
+        internal static void BindRegistrationSearch(TextBox search, Button reload, Action pending, Action filter, Action read)
+        {
+            var delay = new Timer { Interval = 200 };
+            Action runFilter = () => { delay.Stop(); filter(); };
+            delay.Tick += delegate { runFilter(); };
+            search.TextChanged += delegate
+            {
+                if (!search.Enabled) return;
+                pending();
+                delay.Stop();
+                delay.Start();
+            };
+            reload.Click += delegate
+            {
+                if (delay.Enabled) runFilter();
+                else read();
+            };
+            search.Disposed += delegate { delay.Dispose(); };
+        }
+
         Control BuildRegistrationContent(Form owner,bool preferPlayer)
         {
             var root=new Panel{Dock=DockStyle.Fill,BackColor=Color.White};var attached=fm;
@@ -101,19 +135,61 @@ namespace Fm24Editor
                 try{BuildPersonalEligibility(personalContent,attached,player,owner);}catch(Exception ex){personalContent.Controls.Add(new Label{Dock=DockStyle.Fill,Padding=new Padding(16),Text=ex.Message,ForeColor=UiMuted});}
                 PolishWorkspace(personalContent);
             };
-            search.TextChanged+=delegate
-            {
-                if(!supported)return;var before=playerChoice.SelectedItem as Player;changing=true;playerChoice.Items.Clear();
-                string query=search.Text.Trim();var candidates=query.Length==0?(loadedPlayer==null?new Player[0]:new[]{loadedPlayer}):PlayerNames.CanSearchPlayer(query)?players.Where(p=>p.Matches(query)).OrderBy(p=>p.MatchRank(query)).ThenBy(p=>p.Name).Take(200).ToArray():new Player[0];
-                playerChoice.Items.AddRange(candidates.Cast<object>().ToArray());
-                if(before!=null && playerChoice.Items.Contains(before))playerChoice.SelectedItem=before;else if(playerChoice.Items.Count>0)playerChoice.SelectedIndex=0;
-                changing=false;loadPlayer();
-            };
-            playerChoice.SelectedIndexChanged+=delegate{loadPlayer();};read.Click+=delegate{loadPlayer();};
+            playerChoice.SelectedIndexChanged += delegate { loadPlayer(); };
             if(supported)
             {
-                ulong team=loadedPlayer==null?0:attached.ReadPtr(loadedPlayer.Tail-FmLayout.TeamBeforePerson);
-                BuildLeagueEligibility(league,attached,EligibilityCompetitions(attached),team,owner);
+                BindRegistrationSearch(search, read, () =>
+                {
+                    playerChoice.Enabled = personalContent.Enabled = false;
+                }, () =>
+                {
+                    var before = playerChoice.SelectedItem as Player;
+                    changing = true;
+                    playerChoice.BeginUpdate();
+                    try
+                    {
+                        playerChoice.Items.Clear();
+                        string query = search.Text.Trim();
+                        var candidates = query.Length == 0
+                            ? loadedPlayer == null ? new Player[0] : new[] { loadedPlayer }
+                            : PlayerNames.CanSearchPlayer(query)
+                                ? players.Where(p => p.Matches(query)).OrderBy(p => p.MatchRank(query)).ThenBy(p => p.Name).Take(200).ToArray()
+                                : new Player[0];
+                        playerChoice.Items.AddRange(candidates);
+                        if (before != null && playerChoice.Items.Contains(before)) playerChoice.SelectedItem = before;
+                        else if (playerChoice.Items.Count > 0) playerChoice.SelectedIndex = 0;
+                    }
+                    finally
+                    {
+                        playerChoice.EndUpdate();
+                        changing = false;
+                        playerChoice.Enabled = true;
+                    }
+                    loadPlayer();
+                    personalContent.Enabled = true;
+                }, loadPlayer);
+                LoadLeagueOnFirstSelection(tabs, league, () =>
+                {
+                    try
+                    {
+                        if (fm != attached) throw new InvalidOperationException("游戏连接已变化，请重新读取报名资料。");
+                        VerifyRosterConnection();
+                        ulong team = loadedPlayer == null ? 0 : attached.ReadPtr(loadedPlayer.Tail - FmLayout.TeamBeforePerson);
+                        var competitions = EligibilityCompetitions(attached);
+                        VerifyRosterConnection();
+                        BuildLeagueEligibility(league, attached, competitions, team, owner);
+                        PolishWorkspace(league);
+                    }
+                    catch (Exception ex)
+                    {
+                        foreach (Control child in league.Controls.Cast<Control>().ToArray()) child.Dispose();
+                        league.Controls.Add(new Label
+                        {
+                            Name = "LeagueRuleScope", Dock = DockStyle.Fill, Padding = new Padding(16), UseMnemonic = false,
+                            Text = LeagueScope(null) + "\r\n\r\n赛事目录读取未完成。\r\n" + ex.Message, ForeColor = UiMuted
+                        });
+                    }
+                });
                 if(loadedPlayer!=null){playerChoice.Items.Add(loadedPlayer);playerChoice.SelectedIndex=0;}else showEmpty();
             }
             else

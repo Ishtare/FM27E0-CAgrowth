@@ -12,6 +12,7 @@ namespace Fm24Editor
         public ulong Address;
         public byte[] Before,After;
         public string Label;
+        public Func<bool> Guard;
     }
 
     // A complete read set, including pointer paths, so a preview cannot silently change owners.
@@ -62,7 +63,8 @@ namespace Fm24Editor
     static class EligibilityTransaction
     {
         static bool Equal(byte[] a,byte[] b){return a!=null && b!=null && a.SequenceEqual(b);}
-        public static bool Apply(Func<ulong,int,byte[]> read,Func<ulong,byte[],bool> write,IList<EligibilityEdit> plan,Func<bool> identity,out string error,Func<bool> recoveryIdentity=null)
+        static bool SameOwner(EligibilityEdit edit){return edit.Guard==null || edit.Guard();}
+        public static bool Apply(Func<ulong,int,byte[]> read,Func<ulong,byte[],bool> write,IList<EligibilityEdit> plan,Func<bool> identity,out string error,Func<bool> recoveryIdentity=null,string category="注册")
         {
             error=null;var applied=new List<EligibilityEdit>();
             try
@@ -74,16 +76,19 @@ namespace Fm24Editor
                     if(w.Before==null || w.After==null || w.Before.Length!=w.After.Length || w.After.Length==0 ||
                        w.Address<0x10000 || w.Address>0x7FFFFFFFFFFFUL || w.Address+(ulong)w.After.Length>0x800000000000UL ||
                        (i>0 && ordered[i-1].Address+(ulong)ordered[i-1].After.Length>w.Address))
-                        throw new InvalidDataException("注册修改计划包含无效或重叠数据。");
+                        throw new InvalidDataException(category+"修改计划包含无效或重叠数据。");
                 }
-                if(!identity() || plan.Any(w=>!Equal(read(w.Address,w.Before.Length),w.Before)))throw new InvalidOperationException("注册预览已失效，请重新打开。");
+                if(!identity() || plan.Any(w=>!SameOwner(w) || !Equal(read(w.Address,w.Before.Length),w.Before)))
+                    throw new InvalidOperationException(category+"预览已失效，请重新打开。");
                 foreach(var w in plan)
                 {
-                    if(!identity() || !Equal(read(w.Address,w.Before.Length),w.Before))throw new InvalidOperationException("游戏已更新注册数据，本次停止修改。");
+                    if(!identity() || !SameOwner(w) || !Equal(read(w.Address,w.Before.Length),w.Before))
+                        throw new InvalidOperationException("游戏已更新"+category+"数据，本次停止修改。");
                     applied.Add(w);
-                    if(!write(w.Address,w.After) || !Equal(read(w.Address,w.After.Length),w.After))throw new IOException("注册资格修改未能完整写入。");
+                    if(!write(w.Address,w.After) || !Equal(read(w.Address,w.After.Length),w.After))
+                        throw new IOException((category=="注册"?"注册资格":category)+"修改未能完整写入。");
                 }
-                if(!identity() || plan.Any(w=>!Equal(read(w.Address,w.After.Length),w.After)))
+                if(!identity() || plan.Any(w=>!SameOwner(w) || !Equal(read(w.Address,w.After.Length),w.After)))
                     throw new InvalidOperationException("数据在写入结束时发生变化，本次停止修改。");
                 return true;
             }
@@ -97,7 +102,7 @@ namespace Fm24Editor
                     {
                         var current=read(edit.Address,edit.Before.Length);
                         if(Equal(current,edit.Before))continue;
-                        if(!Equal(current,edit.After) || !(recoveryIdentity??identity)() ||
+                        if(!Equal(current,edit.After) || !(recoveryIdentity??identity)() || !SameOwner(edit) ||
                            !write(edit.Address,edit.Before) || !Equal(read(edit.Address,edit.Before.Length),edit.Before))
                             restored=false;
                     }

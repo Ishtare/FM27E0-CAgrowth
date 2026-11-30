@@ -1815,7 +1815,11 @@ CurrentDateRva = 0x56237C8
         public bool Growth;
         public bool Facility;
         public StaffTransferPlan StaffTransfer;
+        public BatchAgePlan AgeBatch;
         public Func<bool> Guard;
+        public long AttachSession;
+        public ulong? SaveLoads;
+        public bool IsOrdinary { get { return !Growth && !Facility && StaffTransfer == null && AgeBatch == null; } }
         public int Group;       // writes that only make sense together (a player swap); undone together
         // the Change log list shows this; undone changes stay listed, marked
         public override string ToString()
@@ -2041,7 +2045,12 @@ CurrentDateRva = 0x56237C8
             tabs.TabPages.Add(BuildPrizeTab());
             tabs.TabPages.Add(freezePage = BuildFreezeTab());
             tabs.TabPages.Add(BuildLogTab());
-            freezeTimer.Tick += delegate { FreezeTick(); GrowTick(); };
+            freezeTimer.Tick += delegate
+            {
+                if (gridFind.Rows.Count != 0 || gridStaffFind.Rows.Count != 0) CheckFinderSave();
+                FreezeTick();
+                GrowTick();
+            };
             freezeTimer.Start();
 
             var foot = new TableLayoutPanel { Name="WorkspaceFooter", Dock=DockStyle.Bottom, ColumnCount=2, RowCount=1,
@@ -2342,12 +2351,12 @@ CurrentDateRva = 0x56237C8
         }
 
         // ---------- player finder ----------
-        // Read-only search over every player FM has loaded. Values are read fresh when Search is clicked.
+        // Search over every player FM has loaded. Values are read fresh when Search is clicked.
 
-        NumericUpDown fAgeMin = new NumericUpDown { Minimum = 14, Maximum = 45, Value = 15, Width = 50 }, fAgeMax = new NumericUpDown { Minimum = 14, Maximum = 45, Value = 45, Width = 50 };
+        NumericUpDown fAgeMin = new NumericUpDown { Minimum = 14, Maximum = 50, Value = 15, Width = 50 }, fAgeMax = new NumericUpDown { Minimum = 14, Maximum = 50, Value = 45, Width = 50 };
         NumericUpDown fCa = new NumericUpDown { Minimum = 0, Maximum = 200, Width = 55 }, fPa = new NumericUpDown { Minimum = 0, Maximum = 200, Value = 150, Width = 55 };
         ComboBox fPos = new ComboBox { Width = 70, DropDownStyle = ComboBoxStyle.DropDownList };
-        TextBox fNation = new TextBox { Width = 110 }, fClub = new TextBox { Width = 130 };
+        TextBox fNation = new FinderSearchTextBox { Width = 110 }, fClub = new FinderSearchTextBox { Width = 130 };
         NumericUpDown fExpires = new NumericUpDown { Minimum = 0, Maximum = 2100, Width = 60 };
         CheckBox fListed = new CheckBox { Text = "已挂牌", AutoSize = true }, fFree = new CheckBox { Text = "自由球员", AutoSize = true };
         WorkspaceGrid gridFind = NewGrid();
@@ -2462,7 +2471,7 @@ CurrentDateRva = 0x56237C8
         {
             var page = new TabPage("查找球员");
             fPos.Items.Add("不限"); fPos.Items.AddRange(FmLayout.Positions); fPos.SelectedIndex = 0;
-            var bar=WrappingBar("PlayerFinderFilters");
+            var bar=FinderFilters("PlayerFinderFilters");
             bar.Controls.Add(FieldGroup(FieldLabel("姓名（中文／英文）"),fName));
             bar.Controls.Add(FieldGroup(FieldLabel("年龄"),fAgeMin,FieldLabel("到"),fAgeMax));
             bar.Controls.Add(FieldGroup(FieldLabel("位置"),fPos));
@@ -2473,12 +2482,13 @@ CurrentDateRva = 0x56237C8
             bar.Controls.Add(FieldGroup(FieldLabel("合同在（年，0 为不限）"),fExpires));
             bar.Controls.Add(FieldGroup(fListed,fFree));
             var btn = new Button { Name="SearchPlayers", Text="搜索", Width=90 };
+            bar.SearchButton = btn;
             bar.Controls.Add(btn);
             foreach (var c in new[] { "姓名", "年龄", "俱乐部", "国籍", "位置", "CA", "PA", "合同到期", "年薪（" + Cur() + "／年）", "已挂牌" }) gridFind.Columns.Add(c, c);
             gridFind.ReadOnly = true; gridFind.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             gridFind.Columns[0].FillWeight = 170; gridFind.Columns[2].FillWeight = 140;
             gridFind.Columns[8].DefaultCellStyle.Format = "N0"; gridFind.Columns[8].DefaultCellStyle.FormatProvider = CultureInfo.InvariantCulture;
-            lblFind.Text = "最多显示 1,000 名球员，按潜力排序。选中结果后点击「打开资料」、双击或按 Enter。";
+            lblFind.Text = "最多显示 1,000 名球员，按潜力排序。选中结果后可打开资料。" + FinderAgeSelectionHint;
             WrapDockedLabel(lblFind);
             page.Controls.Add(gridFind); page.Controls.Add(lblFind); page.Controls.Add(bar);
             OrganizeFinderToolbar(bar,btn);
@@ -2488,26 +2498,30 @@ CurrentDateRva = 0x56237C8
                 txtPlayerSearch.Text = p.Name; ((TabControl)page.Parent).SelectedIndex = 0;
                 lstPlayers.SelectedItem = p; LoadPlayer(p);
             });
+            AddFinderAgeActions(bar, btn, gridFind, false);
             return page;
         }
 
         // Negative PA is FM's random range: -n means 2n-30 to 2n (e.g. -95 = 160-190), settled when the game starts
         static int PaTop(int pa) { return pa > 0 ? pa : Math.Min(200, -2 * pa); }
 
-        TextBox fName = new TextBox { Width = 155 };
-        class FindRow { public Player P; public int Age, Ca, Pa, Wage; public string Club, Nation, Pos, Ends; public bool Listed; }
+        TextBox fName = new FinderSearchTextBox { Width = 155 };
+        class FindRow { public Player P; public int? Age; public int Ca, Pa, Wage; public string Club, Nation, Pos, Ends; public bool Listed; }
 
         void RunFinder(Button btn)
         {
             if (fm == null || players.Count == 0) { MessageBox.Show("请先点「挂接并扫描」。", "查找球员"); return; }
+            if (!btnScan.Enabled || !CheckFinderSave()) return;
             int ageMin = (int)fAgeMin.Value, ageMax = (int)fAgeMax.Value, caMin = (int)fCa.Value, paMin = (int)fPa.Value, pos = fPos.SelectedIndex - 1, endYear = (int)fExpires.Value;
             string nameQuery = fName.Text.Trim();
             if (nameQuery.Length > 0 && !PlayerNames.CanSearchPlayer(nameQuery)) { MessageBox.Show("姓名请至少输入 2 个字符；一字中文名须为已收录的完整姓名。", "查找球员"); return; }
             string nat = fNation.Text.Trim(), club = fClub.Text.Trim(); bool listed = fListed.Checked, free = fFree.Checked;
-            uint today = Safety.On("date") ? (fm.ReadGameDate() ?? 0) : 0;
-            DateTime now = today != 0 ? FromPacked(today) : DateTime.Today;
+            DateTime? now = ReadAgeDisplayDay();
+            var connected = fm;
+            long detailRevision = personDetailsRevision;
             var all = players.ToList(); var natNames = nations; double rate = Rate();
             btn.Enabled = false; lblFind.Text = "正在搜索，共 " + all.Count.ToString("N0", CultureInfo.InvariantCulture) + " 名球员……";
+            SetFinderAgeChecks(gridFind, false, false);
             var th = new Thread(() =>
             {
                 var res = new List<FindRow>(); var clubName = new Dictionary<ulong, string>();
@@ -2515,21 +2529,21 @@ CurrentDateRva = 0x56237C8
                 {
                     if (nameQuery.Length > 0 && !p.Matches(nameQuery)) continue;
                     if (!p.Born.HasValue) continue;
-                    int age = Birthdays.AgeOn(p.Born.Value, now);
-                    if (age < ageMin || age > ageMax) continue;
-                    var ab = fm.Read(p.Tail - FmLayout.AbilityBeforePerson, 4); if (ab == null) continue;
+                    int? age = now.HasValue ? (int?)Birthdays.AgeOn(p.Born.Value, now.Value) : null;
+                    if (age.HasValue && (age < ageMin || age > ageMax)) continue;
+                    var ab = connected.Read(p.Tail - FmLayout.AbilityBeforePerson, 4); if (ab == null) continue;
                     int ca = BitConverter.ToInt16(ab, 0), pa = BitConverter.ToInt16(ab, 2);
                     if (ca < caMin || PaTop(pa) < paMin) continue;
-                    var b = fm.Read(p.Block, FmLayout.PosCount); if (b == null) continue;
+                    var b = connected.Read(p.Block, FmLayout.PosCount); if (b == null) continue;
                     if (pos >= 0 && b[pos] < 15) continue;
                     if (free && p.Club != 0) continue;
                     string cn = "";
-                    if (p.Club != 0 && !clubName.TryGetValue(p.Club, out cn)) clubName[p.Club] = cn = fm.ReadLenString(fm.ReadPtr(p.Club + FmLayout.ClubName)) ?? "";
+                    if (p.Club != 0 && !clubName.TryGetValue(p.Club, out cn)) clubName[p.Club] = cn = connected.ReadLenString(connected.ReadPtr(p.Club + FmLayout.ClubName)) ?? "";
                     if (club.Length > 0 && cn.IndexOf(club, StringComparison.CurrentCultureIgnoreCase) < 0) continue;
-                    string nn; natNames.TryGetValue(fm.ReadPtr(p.Person + FmLayout.Nation), out nn); nn = nn ?? "";
+                    string nn; natNames.TryGetValue(connected.ReadPtr(p.Person + FmLayout.Nation), out nn); nn = nn ?? "";
                     if (nat.Length > 0 && nn.IndexOf(nat, StringComparison.CurrentCultureIgnoreCase) < 0) continue;
-                    ulong c = Safety.On("contract") ? fm.ReadPtr(p.Person + FmLayout.ContractAfterPerson) : 0;
-                    byte[] cb = c > 0x10000 && fm.ReadPtr(c) == fm.Base + FmProcess.ContractVtRva && fm.ReadPtr(c + 8) == p.Person ? fm.Read(c, (int)FmLayout.ContractListFlags + 1) : null;
+                    ulong c = Safety.On("contract") ? connected.ReadPtr(p.Person + FmLayout.ContractAfterPerson) : 0;
+                    byte[] cb = c > 0x10000 && connected.ReadPtr(c) == connected.Base + FmProcess.ContractVtRva && connected.ReadPtr(c + 8) == p.Person ? connected.Read(c, (int)FmLayout.ContractListFlags + 1) : null;
                     DateTime? ends = cb == null ? (DateTime?)null : FromPacked(BitConverter.ToUInt32(cb, (int)FmLayout.ContractExpiry));
                     if (endYear > 0 && (ends == null || ends.Value.Year > endYear)) continue;
                     bool isListed = cb != null && Safety.On("transfer") && (cb[FmLayout.ContractListFlags] & 1) != 0;
@@ -2539,18 +2553,32 @@ CurrentDateRva = 0x56237C8
                         Ends = ends == null ? "" : ends.Value.ToString("yyyy-MM-dd"), Wage = cb == null ? 0 : BitConverter.ToInt32(cb, (int)FmLayout.ContractWage) });
                 }
                 var top = res.OrderByDescending(r => PaTop(r.Pa)).ThenByDescending(r => r.Ca).Take(1000).ToList();
+                if (closingEditor || IsDisposed || !IsHandleCreated) return;
                 BeginInvoke((Action)(() =>
                 {
-                    gridFind.Rows.Clear();
-                    gridFind.Columns[8].HeaderText = "年薪（" + Cur() + "／年）";
-                    foreach (var r in top)
+                    if (fm == connected && !closingEditor && !CheckFinderSave()) { btn.Enabled = true; return; }
+                    if (fm != connected || closingEditor || detailRevision != personDetailsRevision)
                     {
-                        // numbers stay numbers so the column headers sort them correctly
-                        int i = gridFind.Rows.Add(r.P.DisplayName, r.Age, r.Club, r.Nation, r.Pos, r.Ca, PaTop(r.Pa), r.Ends, r.Wage > 0 ? Math.Round(r.Wage * rate * 52) : (object)null, r.Listed ? "是" : "");
-                        gridFind.Rows[i].Tag = r.P;
-                        if (r.Pa < 0) gridFind.Rows[i].Cells[6].ToolTipText = "随机区间 " + Math.Max(1, -2 * r.Pa - 30) + "-" + PaTop(r.Pa) + "（存储值为 " + r.Pa + ")";
+                        if (fm == connected && !closingEditor) lblFind.Text = "人物资料已更新。点击「搜索名单」读取最新结果。";
+                        btn.Enabled = true;
+                        return;
                     }
+                    gridFind.UpdateRows(() =>
+                    {
+                        gridFind.Rows.Clear();
+                        gridFind.Columns[8].HeaderText = "年薪（" + Cur() + "／年）";
+                        foreach (var r in top)
+                        {
+                            // numbers stay numbers so the column headers sort them correctly
+                            int i = gridFind.Rows.Add(r.P.DisplayName, r.Age, r.Club, r.Nation, r.Pos, r.Ca, PaTop(r.Pa), r.Ends, r.Wage > 0 ? Math.Round(r.Wage * rate * 52) : (object)null, r.Listed ? "是" : "");
+                            gridFind.Rows[i].Tag = r.P;
+                            if (r.Pa < 0) gridFind.Rows[i].Cells[6].ToolTipText = "随机区间 " + Math.Max(1, -2 * r.Pa - 30) + "-" + PaTop(r.Pa) + "（存储值为 " + r.Pa + ")";
+                        }
+                        gridFind.ClearSelection();
+                    });
                     lblFind.Text = res.Count.ToString("N0", CultureInfo.InvariantCulture) + " 名球员符合条件" + (res.Count > 1000 ? "，显示排名靠前的 1000 人" : "") + "。选中结果后可打开资料。";
+                    if (!now.HasValue) lblFind.Text += " 游戏日期未知，已按其余条件搜索。";
+                    lblFind.Text += " " + FinderAgeSelectionHint;
                     btn.Enabled = true;
                 }));
             });
@@ -2558,13 +2586,13 @@ CurrentDateRva = 0x56237C8
         }
 
         // ---------- staff finder ----------
-        // Read-only search over every coach, scout, physio and analyst, by job and by up to two attributes.
+        // Search over every coach, scout, physio and analyst, by job and by up to two attributes.
 
         ComboBox sfJob = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
         ComboBox sfAttr1 = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList }, sfAttr2 = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
         NumericUpDown sfMin1 = new NumericUpDown { Minimum = 1, Maximum = 20, Value = 15, Width = 45 }, sfMin2 = new NumericUpDown { Minimum = 1, Maximum = 20, Value = 1, Width = 45 };
         NumericUpDown sfAgeMin = new NumericUpDown { Minimum = 16, Maximum = 90, Value = 16, Width = 50 }, sfAgeMax = new NumericUpDown { Minimum = 16, Maximum = 90, Value = 90, Width = 50 };
-        TextBox sfClub = new TextBox { Width = 130 };
+        TextBox sfClub = new FinderSearchTextBox { Width = 130 };
         CheckBox sfFree = new CheckBox { Text = "仅无业", AutoSize = true };
         WorkspaceGrid gridStaffFind = NewGrid();
         Label lblStaffFind = new Label { Dock = DockStyle.Top, Height = 22, Padding = new Padding(4, 4, 0, 0), UseMnemonic = false };
@@ -2576,7 +2604,7 @@ CurrentDateRva = 0x56237C8
             var names = FmLayout.StaffAttrs.Select(a => a.Split('|')[0]).ToArray();
             sfAttr1.Items.Add("（不限属性）"); sfAttr1.Items.AddRange(names); sfAttr1.SelectedIndex = 0;
             sfAttr2.Items.Add("（无）"); sfAttr2.Items.AddRange(names); sfAttr2.SelectedIndex = 0;
-            var bar=WrappingBar("StaffFinderFilters");
+            var bar=FinderFilters("StaffFinderFilters");
             bar.Controls.Add(FieldGroup(FieldLabel("职务"),sfJob));
             bar.Controls.Add(FieldGroup(sfAttr1,FieldLabel("不低于"),sfMin1));
             bar.Controls.Add(FieldGroup(FieldLabel("和"),sfAttr2,FieldLabel("不低于"),sfMin2));
@@ -2584,12 +2612,13 @@ CurrentDateRva = 0x56237C8
             bar.Controls.Add(FieldGroup(FieldLabel("俱乐部"),sfClub));
             bar.Controls.Add(sfFree);
             var btn = new Button { Name="SearchStaff", Text="搜索", Width=90 };
+            bar.SearchButton = btn;
             bar.Controls.Add(btn);
             foreach (var c in new[] { "姓名", "年龄", "俱乐部", "职务", "属性一", "属性二", "Determination", "年薪（" + Cur() + "／年）" }) gridStaffFind.Columns.Add(c, c);
             gridStaffFind.ReadOnly = true; gridStaffFind.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             gridStaffFind.Columns[0].FillWeight = 170; gridStaffFind.Columns[2].FillWeight = 140; gridStaffFind.Columns[3].FillWeight = 130;
             gridStaffFind.Columns[7].DefaultCellStyle.Format = "N0"; gridStaffFind.Columns[7].DefaultCellStyle.FormatProvider = CultureInfo.InvariantCulture;
-            lblStaffFind.Text = "最多显示 1,000 名职员。选中结果后点击「打开资料」、双击或按 Enter。";
+            lblStaffFind.Text = "最多显示 1,000 名职员。选中结果后可打开资料。" + FinderAgeSelectionHint;
             WrapDockedLabel(lblStaffFind);
             page.Controls.Add(gridStaffFind); page.Controls.Add(lblStaffFind); page.Controls.Add(bar);
             OrganizeFinderToolbar(bar,btn);
@@ -2600,6 +2629,7 @@ CurrentDateRva = 0x56237C8
                 ((TabControl)page.Parent).SelectedIndex = 1;
                 lstStaff.SelectedItem = st;
             });
+            AddFinderAgeActions(bar, btn, gridStaffFind, true);
             return page;
         }
 
@@ -2607,6 +2637,7 @@ CurrentDateRva = 0x56237C8
         {
             if (fm == null || staff.Count == 0) { MessageBox.Show("请先点「挂接并扫描」。", "查找职员"); return; }
             if (!Safety.On("core")) { MessageBox.Show("请先完成游戏数据检查。", "查找职员"); return; }
+            if (!btnScan.Enabled || !CheckFinderSave()) return;
             var attrs = FmLayout.StaffAttrs.Select(a => a.Split('|')).ToArray();
             int a1 = sfAttr1.SelectedIndex - 1, a2 = sfAttr2.SelectedIndex - 1, min1 = (int)sfMin1.Value, min2 = (int)sfMin2.Value, ageMin = (int)sfAgeMin.Value, ageMax = (int)sfAgeMax.Value;
             var role = sfJob.SelectedItem as StaffRole;
@@ -2616,21 +2647,22 @@ CurrentDateRva = 0x56237C8
             bool ageLimited = sfAgeMin.Value > sfAgeMin.Minimum || sfAgeMax.Value < sfAgeMax.Maximum;
             var connected = fm;
             int revision = staffFinderRevision;
-            uint today = Safety.On("date") ? (fm.ReadGameDate() ?? 0) : 0;
-            DateTime now = today != 0 ? FromPacked(today) : DateTime.Today;
+            long detailRevision = personDetailsRevision;
+            DateTime? now = ReadAgeDisplayDay();
             var all = staff.Where(x => !x.Manager).ToList(); double rate = Rate();
             int det = Array.FindIndex(attrs, a => a[0] == "Determination");
             Func<byte[], int, int> val = (b, k) => StaffDisplay(b[(int)(FmLayout.StaffBlockBefore - Convert.ToUInt64(attrs[k][1], 16))], attrs[k][2]);
             gridStaffFind.Columns[4].HeaderText = a1 >= 0 ? Zh.Z(attrs[a1][0]) : "";
             gridStaffFind.Columns[5].HeaderText = a2 >= 0 ? Zh.Z(attrs[a2][0]) : "";
             btn.Enabled = false; lblStaffFind.Text = "正在搜索，共 " + all.Count.ToString("N0", CultureInfo.InvariantCulture) + " 名职员……";
+            SetFinderAgeChecks(gridStaffFind, true, false);
             var th = new Thread(() =>
             {
                 var res = new List<object[]>();
                 foreach (var st in all)
                 {
-                    int? age = st.Born.HasValue ? (int?)Birthdays.AgeOn(st.Born.Value, now) : null;
-                    if (age.HasValue ? age < ageMin || age > ageMax : ageLimited) continue;
+                    int? age = st.Born.HasValue && now.HasValue ? (int?)Birthdays.AgeOn(st.Born.Value, now.Value) : null;
+                    if (age.HasValue ? age < ageMin || age > ageMax : now.HasValue && ageLimited) continue;
                     string employer = st.ClubName;
                     if (club.Length > 0 && (employer == null || employer.IndexOf(club, StringComparison.CurrentCultureIgnoreCase) < 0)) continue;
                     var b = connected.Read(st.Addr - FmLayout.StaffBlockBefore, FmLayout.StaffBlockLen);
@@ -2653,17 +2685,30 @@ CurrentDateRva = 0x56237C8
                 if (closingEditor || IsDisposed || !IsHandleCreated) return;
                 BeginInvoke((Action)(() =>
                 {
-                    btn.Enabled = true;
-                    if (fm != connected || revision != staffFinderRevision || closingEditor) return;
-                    gridStaffFind.Rows.Clear();
-                    gridStaffFind.Columns[7].HeaderText = "年薪（" + Cur() + "／年）";
-                    foreach (var r in top)
+                    if (fm == connected && !closingEditor && !CheckFinderSave()) { btn.Enabled = true; return; }
+                    if (fm != connected || revision != staffFinderRevision || closingEditor || detailRevision != personDetailsRevision)
                     {
-                        var st = (Staff)r[0];
-                        int i = gridStaffFind.Rows.Add(st.DisplayName, r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
-                        gridStaffFind.Rows[i].Tag = st;
+                        if (fm == connected && revision == staffFinderRevision && !closingEditor)
+                            lblStaffFind.Text = "人物资料已更新。点击「搜索名单」读取最新结果。";
+                        btn.Enabled = true;
+                        return;
                     }
+                    gridStaffFind.UpdateRows(() =>
+                    {
+                        gridStaffFind.Rows.Clear();
+                        gridStaffFind.Columns[7].HeaderText = "年薪（" + Cur() + "／年）";
+                        foreach (var r in top)
+                        {
+                            var st = (Staff)r[0];
+                            int i = gridStaffFind.Rows.Add(st.DisplayName, r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+                            gridStaffFind.Rows[i].Tag = st;
+                        }
+                        gridStaffFind.ClearSelection();
+                    });
                     lblStaffFind.Text = res.Count.ToString("N0", CultureInfo.InvariantCulture) + " 名职员符合条件" + (res.Count > 1000 ? "，显示排名靠前的 1000 人" : "") + "。选中结果后可打开资料。";
+                    if (!now.HasValue) lblStaffFind.Text += " 游戏日期未知，已按其余条件搜索。";
+                    lblStaffFind.Text += " " + FinderAgeSelectionHint;
+                    btn.Enabled = true;
                 }));
             });
             th.IsBackground = true; th.Start();
@@ -2679,14 +2724,19 @@ CurrentDateRva = 0x56237C8
             if(closingEditor)return;
             if(rosterWorker.Busy)
             {
+                SetFinderAgeChecks(gridFind, false, false);
+                SetFinderAgeChecks(gridStaffFind, true, false);
                 reconnectAfterRead=true;
                 rosterWorker.Cancel();
                 lblStatus.Text="正在结束上一次读取，随后重新挂接…";
                 return;
             }
             if(!btnScan.Enabled)return;
+            attachmentSession++;
             btnScan.Enabled = false;
             btnStaffMove.Enabled = false;
+            gridFind.Rows.Clear();
+            lblFind.Text = "挂接并扫描后可搜索球员。";
             InvalidateStaffFinderResults();
             autoMonthKey=0;
             scannedSaveLoads=null;
@@ -5310,8 +5360,7 @@ CurrentDateRva = 0x56237C8
         void RecordLoggedChange(ulong addr, byte[] old, byte[] data, string what)
         {
             var ch = new Change { Addr = addr, Old = old, New = data, What = what, When = DateTime.Now, Group = curGroup };
-            changes.Add(ch);
-            lstLog.Items.Add(ch);
+            AddOrdinaryChange(ch);
             var line = ch.When.ToString("yyyy-MM-dd HH:mm:ss") + "  " + what + "  @" + addr.ToString("X") + " " + BitConverter.ToString(old) + " -> " + BitConverter.ToString(data);
             try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { }
         }
@@ -5319,8 +5368,8 @@ CurrentDateRva = 0x56237C8
         void UndoAll()
         {
             var open = changes.Where(c => !c.Undone).ToList();
-            if (open.Count == 0 || fm == null) return;
-            if (MessageBox.Show("撤销本次会话的全部 " + open.Count + " 项修改？" + (freezes.Count > 0 ? "同时将停止所有冻结。" : ""),
+            if (open.Count == 0 || !HasUndoTarget(open) || fm == null) return;
+            if (MessageBox.Show("撤销记录中仍有效的修改（共 " + open.Count + " 项待检查）？" + (freezes.Count > 0 ? "同时将停止所有冻结。" : ""),
                     "撤销修改", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             StopAllFreezes("因撤销修改而停止");
             StopGrow("因撤销修改而停止");
@@ -5333,8 +5382,8 @@ CurrentDateRva = 0x56237C8
             // a player swap or move is several writes: undo all of them
             var groups = new HashSet<int>(sel.Where(c => c.Group != 0).Select(c => c.Group));
             sel = sel.Union(changes.Where(c => !c.Undone && groups.Contains(c.Group))).ToList();
-            if (fm == null) return;
             if (sel.Count == 0) { MessageBox.Show("请先选择一项或多项带时间的修改记录。标记为「已撤销」的项目已经恢复。", "撤销修改"); return; }
+            if (!HasUndoTarget(sel) || fm == null) return;
             if (sel.Count > 1 && MessageBox.Show("撤销所选的 " + sel.Count + " 项修改？", "撤销修改", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             StopGrow("因撤销修改而停止");
             // a frozen value would be written straight back, so its freeze stops
@@ -5353,13 +5402,24 @@ CurrentDateRva = 0x56237C8
             var handledGrowth = new HashSet<int>();
             var handledFacilities = new HashSet<int>();
             var handledStaffTransfers = new HashSet<int>();
+            var handledAgeBatches = new HashSet<int>();
             bool staffRestored = false;
             var selected=new HashSet<Change>(list);
-            var groups=changes.Where(c=>!c.Undone && (c.Growth || c.Facility || c.StaffTransfer!=null)).ToLookup(c=>c.Group);
+            var groups=changes.Where(c=>!c.Undone && (c.Growth || c.Facility || c.StaffTransfer!=null || c.AgeBatch!=null)).ToLookup(c=>c.Group);
             for(int position=changes.Count-1;position>=0;position--)
             {
                 var ch=changes[position];
                 if(!selected.Contains(ch))continue;
+                if (ch.AgeBatch != null)
+                {
+                    if (!handledAgeBatches.Add(ch.Group)) continue;
+                    var group = groups[ch.Group].ToList();
+                    string error = "请同时撤销这一批的全部年龄记录。";
+                    if (group.All(selected.Contains) && TryUndoBatchAge(group, out error)) restored += group.Count;
+                    else { skipped += group.Count; notes.Add("年龄整批未撤销：" + error); }
+                    if (error != null && error.Contains("重载")) break;
+                    continue;
+                }
                 if (ch.StaffTransfer != null)
                 {
                     if (!handledStaffTransfers.Add(ch.Group)) continue;
@@ -5414,15 +5474,16 @@ CurrentDateRva = 0x56237C8
                     if (error != null && error.Contains("重载")) break;
                     continue;
                 }
-                var cur = fm.Read(ch.Addr, ch.New.Length);
-                if ((ch.Guard != null && !ch.Guard()) || cur == null || !cur.SequenceEqual(ch.New))
+                string reason = OrdinaryUndo.Restore(ch, attachmentSession, ReadUndoSave, fm.Read, fm.Write);
+                if (reason != null)
                 {
                     skipped++;
-                    bool later=changes.Skip(position+1).Any(c=>!c.Undone && c.Addr<ch.Addr+(ulong)ch.New.Length && ch.Addr<c.Addr+(ulong)c.New.Length);
-                    notes.Add(ch.What + (later ? "：之后另一次修改写入过该位置，请先撤销较新的修改" : "：此数据已被游戏更新"));
+                    bool later = reason == OrdinaryUndo.DataChanged && changes.Skip(position + 1).Any(c =>
+                        !c.Undone && (!c.IsOrdinary || c.AttachSession == ch.AttachSession && c.SaveLoads == ch.SaveLoads) &&
+                        c.Addr < ch.Addr + (ulong)ch.New.Length && ch.Addr < c.Addr + (ulong)c.New.Length);
+                    notes.Add(ch.What + "：" + (later ? "之后另一次修改写入过该位置，请先撤销较新的修改" : reason));
                     continue;
                 }
-                if (!fm.Write(ch.Addr, ch.Old)) { skipped++; notes.Add(ch.What + "：写入失败"); continue; }
                 ch.Undone = true; restored++;
                 int i = lstLog.Items.IndexOf(ch);
                 if (i >= 0) lstLog.Items[i] = ch;   // re-shows the [undone] mark

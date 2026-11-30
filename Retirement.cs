@@ -243,7 +243,7 @@ namespace Fm24Editor
                     foreach(var w in plan)
                     {
                         var change=new Change {Addr=w.Address,Old=(byte[])w.Old.Clone(),New=(byte[])w.New.Clone(),What=player.DisplayName+"："+w.What,When=DateTime.Now,Group=group,Guard=identity};
-                        changes.Add(change);lstLog.Items.Add(change);
+                        AddOrdinaryChange(change);
                         try {File.AppendAllText(logPath,change.When.ToString("yyyy-MM-dd HH:mm:ss")+"  "+change.What+"  @"+w.Address.ToString("X")+" "+BitConverter.ToString(w.Old)+" -> "+BitConverter.ToString(w.New)+Environment.NewLine);}catch{}
                     }
                     lblStatus.Text=player.DisplayName+"：已"+action+"。请在 FM 中核对，保存游戏后会写入存档。";

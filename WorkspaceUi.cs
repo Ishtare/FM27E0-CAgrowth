@@ -84,13 +84,16 @@ namespace Fm24Editor
             SetButtonRole(button,role);
         }
 
-        static FlowLayoutPanel WrappingBar(string name)
+        static FlowLayoutPanel WrappingBar(string name, FlowLayoutPanel bar = null)
         {
-            return new FlowLayoutPanel
-            {
-                Name=name, Dock=DockStyle.Top, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink,
-                WrapContents=true, Margin=Padding.Empty
-            };
+            bar = bar ?? new FlowLayoutPanel();
+            bar.Name = name;
+            bar.Dock = DockStyle.Top;
+            bar.AutoSize = true;
+            bar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            bar.WrapContents = true;
+            bar.Margin = Padding.Empty;
+            return bar;
         }
 
         static FlowLayoutPanel FieldGroup(params Control[] fields)

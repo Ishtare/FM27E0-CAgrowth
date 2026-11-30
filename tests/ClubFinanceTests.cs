@@ -21,16 +21,19 @@ namespace Fm24Editor
             const int bytes = 0x8000;
             var records = Marshal.AllocHGlobal(bytes);
             var priorSafety = Safety.Off;
+            var priorLayout = CurrentBuildProfile.Active;
             freezeTimer.Stop();
             try
             {
                 Marshal.Copy(new byte[bytes], 0, records, bytes);
-                ulong module = (ulong)records.ToInt64();
-                fm = new FmProcess { Base = module, H = new IntPtr(-1), Version = "offline-club-finance" };
+                ulong recordBase = (ulong)records.ToInt64();
+                // Use the existing verified save-counter path for the real undo command in this fixture.
+                fm = WorkspaceWorkflowTests.AttachSavedFixture(recordBase, recordBase + 0x100, 19UL);
+                scannedSaveLoads = 19;
                 Safety.Off = new Dictionary<string, string> { { "clubname", "outside this fixture" } };
-                var first = TestFinanceClub(module + 0x1000, 701, "Finance Alpha");
-                var second = TestFinanceClub(module + 0x3000, 702, "Finance Beta");
-                var compact = new Club { Addr = module + 0x5000, Uid = 703, Name = "Finance Compact", CompactFinance = true };
+                var first = TestFinanceClub(recordBase + 0x1000, 701, "Finance Alpha");
+                var second = TestFinanceClub(recordBase + 0x3000, 702, "Finance Beta");
+                var compact = new Club { Addr = recordBase + 0x5000, Uid = 703, Name = "Finance Compact", CompactFinance = true };
                 clubs = new List<Club> { first, second, compact };
                 FilterClubs();
                 lstClubs.SelectedItem = first;
@@ -43,6 +46,7 @@ namespace Fm24Editor
             {
                 fm = null;
                 Safety.Off = priorSafety;
+                CurrentBuildProfile.Select(priorLayout.Version, priorLayout.ImageSize);
                 Marshal.FreeHGlobal(records);
             }
         }
