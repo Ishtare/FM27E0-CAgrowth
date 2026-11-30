@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.36 (modified release, 2026-12-01)
 
 - Refresh the selected club and its squads from live data. Publish verified rows even when a player record cannot be confirmed, refresh the affiliate shown on the CA growth page, and remove released players with leftover team pointers. Skip unresolved new pointers and report when to attach and scan again.
 - Spend remaining estimated RCA budget after the main attribute allocation. Try whole-point increases by role and position weight, prefer the lower value at equal weight, and move on when an attribute reaches 20 or its next point cannot fit. Honor protected attributes and enabled limits on unchecked attributes. Show the increases and unallocated budget in the preview.
