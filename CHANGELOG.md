@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.35 (modified release, 2026-11-30)
 
 - Add checkboxes to Find Players and Find Staff, with select all visible, clear and Space to toggle. Set a target age or add or subtract years using the current in-game date. Preview up to five date changes, reject the whole batch if any target age is out of range, and undo the batch as a unit.
 - Import visible checked players from Find Players into the CA growth roster. Verify the save and player UID, skip duplicates, and retain existing individual plans and rates. Growth still starts manually.

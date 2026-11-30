@@ -1,4 +1,4 @@
-# FM27E0 汉化改版 v1.1.34 完整版
+# FM27E0 汉化改版 v1.1.35 完整版
 
 「查找球员」和「查找职员」可以勾选结果并批量改龄，支持指定年龄、统一增减和整批撤销。球员勾选可跨俱乐部追加到培养名单，保留个人方案与倍率。筛选区支持回车搜索，报名页按需读取赛事目录。普通撤销仅在核实原挂接会话和存档身份后执行。
 
@@ -22,7 +22,7 @@ v1.1.29 修复俱乐部转会预算提交，并更新筛选结果、培养名单
 
 完整解压后运行程序，保留 third-party 文件夹。CA 成长支持跨俱乐部勾选和统一查看已选球员，内置姓名库支持中英文搜索。
 
-35,300 项离线断言通过。勾选批量改龄与工作区优化已通过实机抽测。[使用说明](使用说明-1.1.34.md) · [变更记录](CHANGELOG.md)
+35,300 项离线断言通过。勾选批量改龄与工作区优化已通过实机抽测。[使用说明](使用说明-1.1.35.md) · [变更记录](CHANGELOG.md)
 
 分享 ZIP 内附使用说明、对应源码、许可证、来源声明与校验清单。维护者可通过发布脚本分别管理自用 EXE 和对外发布包。[发布与演练说明](https://github.com/Ishtare/FM27E0-CAgrowth/blob/main/docs/release-workflow.md)
 
@@ -32,7 +32,7 @@ v1.1.29 修复俱乐部转会预算提交，并更新筛选结果、培养名单
 
 A free, open-source live editor for **Football Manager 27**. Edit your players, staff, contracts and club finances while the game is running.
 
-> This Chinese-language build extends Anze Alexander's FM27€0 v1.1.0 with CA growth and other editing features. The current executable is `FM27E0-CAgrowth v1.1.34.exe`. The original editor is available on [sortitoutsi.net](https://sortitoutsi.net/content/78059/fm27eur0-v100-live-editor-for-fm27). See [the changelog](CHANGELOG.md) for changes.
+> This Chinese-language build extends Anze Alexander's FM27€0 v1.1.0 with CA growth and other editing features. The current executable is `FM27E0-CAgrowth v1.1.35.exe`. The original editor is available on [sortitoutsi.net](https://sortitoutsi.net/content/78059/fm27eur0-v100-live-editor-for-fm27). See [the changelog](CHANGELOG.md) for changes.
 
 ## What you can do
 
