@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Refresh the selected club and its squads from live data. Publish verified rows even when a player record cannot be confirmed, refresh the affiliate shown on the CA growth page, and remove released players with leftover team pointers. Skip unresolved new pointers and report when to attach and scan again.
+- Spend remaining estimated RCA budget after the main attribute allocation. Try whole-point increases by role and position weight, prefer the lower value at equal weight, and move on when an attribute reaches 20 or its next point cannot fit. Honor protected attributes and enabled limits on unchecked attributes. Show the increases and unallocated budget in the preview.
+- Keep current CA by default or choose an integer target up to verified PA. The Set to PA shortcut selects that ceiling. Preview and apply use the same target, and grouped undo restores both CA and attributes.
+- Pass 35,342 offline assertions. The maintainer completed in-game acceptance spot checks.
+
 ## v1.1.35 (modified release, 2026-11-30)
 
 - Add checkboxes to Find Players and Find Staff, with select all visible, clear and Space to toggle. Set a target age or add or subtract years using the current in-game date. Preview up to five date changes, reject the whole batch if any target age is out of range, and undo the batch as a unit.
