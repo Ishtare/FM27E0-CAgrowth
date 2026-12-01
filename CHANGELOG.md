@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.37 (modified release, 2026-12-01)
 
 - Add the Allocation presets and attribute tiers editor to one-click attribute optimization. Eligible attributes can follow the role defaults, use Core, Important, Standard or Low priority, or keep their original value.
 - Use the effective tiers in both the main allocation and the remaining-budget pass. Protected attributes, zero-cost attributes across the player's counted positions and enabled selection limits take precedence. Fixed attributes retain their applicable RCA cost. The CA pricing formula and directed CA growth are unchanged.
