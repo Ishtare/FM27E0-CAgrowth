@@ -441,8 +441,8 @@ try {
     }
     $regressionAssertions = [int]$passed.Groups[1].Value
     $assertions = $regressionAssertions + [int]$isolation.Groups[1].Value
-    if ($regressionAssertions -lt 35342 -or $assertions -lt 35476) {
-        throw 'Release requires at least 35,476 passing offline assertions, including the 35,342 core regression floor.'
+    if ($regressionAssertions -lt 35674 -or $assertions -lt 35720) {
+        throw 'Release requires at least 35,720 passing offline assertions, including the 35,674 core regression floor.'
     }
     $buildExe = Join-Path $snapshot $exeName
     Assert-ReleaseExe $buildExe $Version

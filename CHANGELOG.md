@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add Numeric weights alongside the default role tiers in one-click attribute optimization. Enter positive, zero, or negative weights. Redistribute starts explicitly weighted attributes at a shared floor of 1–10, defaulting to 6, and spends the budget on positive weights. Blank entries keep their original values, and Preserve starts from the existing attributes.
+- Offer Maximum (λ=0) and Smooth (λ=2). Rank increases by continuous estimated RCA cost and enforce the target CA through the original integer calculation for all billed positions. Try 0.2–0.8 point steps when no whole-point increase fits. The preview shows weighted scores and protection reasons, and grouped undo restores CA and attributes.
+- Paste Chinese or English attribute names with weights and review errors by line before applying the draft. The local preset library and exports read v1 and v2. Tier-only data continues to write v1. Files containing numeric plans use v2 and require v1.1.38 or newer.
+- Pass 35,720 offline assertions, including 46 release-isolation checks. A separate 1,200-case comparison with v1.1.37 matched every integer RCA and billing position. The maintainer passed in-game acceptance.
+
 ## v1.1.37 (modified release, 2026-12-01)
 
 - Add the Allocation presets and attribute tiers editor to one-click attribute optimization. Eligible attributes can follow the role defaults, use Core, Important, Standard or Low priority, or keep their original value.
