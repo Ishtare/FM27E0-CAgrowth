@@ -193,6 +193,29 @@ namespace Fm24Editor
                 }
             }
 
+            var weighted=AttributeOptimizationPreset.WeightedDefault;
+            var numeric=AttributeOptimizer.Create(frame,new GrowthOptions(),AttributeOptimizationMode.Preserve,null,weighted);
+            using(var dialog=new AttributePresetDialog(null,weighted,numeric.Tiers))
+            {
+                var hint=Named<Label>(dialog,"OptimizationWeightHint");
+                CheckContrast(check,hint.ForeColor,hint.BackColor,hint.Name);
+                var paste=Named<Button>(dialog,"PasteOptimizationWeights");
+                CheckContrast(check,paste.ForeColor,paste.BackColor,paste.Name);
+                var floor=Named<NumericUpDown>(dialog,"OptimizationWeightFloor");
+                var strategy=Named<ComboBox>(dialog,"OptimizationWeightStrategy");
+                check(floor.TabIndex<strategy.TabIndex && strategy.TabIndex<paste.TabIndex &&
+                    paste.Parent.TabIndex<Named<DataGridView>(dialog,"OptimizationPresetGrid").TabIndex,
+                    "numeric settings follow the floor, strategy, paste and grid tab sequence");
+            }
+            using(var paste=new AttributeWeightPasteDialog(weighted,numeric.Tiers))
+            {
+                var apply=Named<Button>(paste,"ApplyOptimizationWeightPaste");
+                CheckDialog(check,paste,apply,Named<TextBox>(paste,"OptimizationWeightPasteInput"),form.Font);
+                var errors=Named<TextBox>(paste,"OptimizationWeightPasteErrors");
+                CheckContrast(check,errors.ForeColor,errors.BackColor,errors.Name);
+                CheckContrast(check,apply.ForeColor,apply.BackColor,apply.Name);
+            }
+
             using(var birthday=new BirthdayEditorDialog("年龄编辑测试球员",new DateTime(2026,11,21),new DateTime(1998,12,6),27))
             {
                 birthday.Preview.Text="出生日期：1998-12-06 → 1999-12-06；年龄：27 → 26 岁";

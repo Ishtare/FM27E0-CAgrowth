@@ -172,13 +172,14 @@ namespace Fm24Editor
             }
         }
 
-        static void CheckOptimizationLayout(Action<bool,string> check,Size size,float fontScale,bool floorConflict=false)
+        static void CheckOptimizationLayout(Action<bool,string> check,Size size,float fontScale,bool floorConflict=false,
+            AttributeOptimizationPreset preset=null)
         {
             var fixture=new GrowthFocusTests.Fixture();
             var frame=fixture.Capture();
             if(floorConflict)frame.Ca=1;
             var initial=floorConflict?AttributeOptimizationMode.Redistribute:AttributeOptimizationMode.Preserve;
-            using(var dialog=new AttributeOptimizationDialog(fixture.Player,frame,new GrowthOptions(),initial))
+            using(var dialog=new AttributeOptimizationDialog(fixture.Player,frame,new GrowthOptions(),initial,initialPreset:preset))
             using(var font=new Font(dialog.Font.FontFamily,dialog.Font.SizeInPoints*fontScale))
             {
                 dialog.Font=font;
@@ -231,14 +232,18 @@ namespace Fm24Editor
                     check(summary.Text.Contains("超出预算") && tierDetails.Text.Contains("超出预算") &&
                         !Named(footer,"ApplyAttributeOptimization").Enabled,
                         context+" shows the full hard-floor shortfall and disables Apply");
+                if(preset!=null)
+                    check(gaps.Text.Contains("加权总分") && ((DataGridView)grid).Columns["Weight"].Visible &&
+                        details.Text=="权重与保护" && dialog.AcceptButton==null,
+                        context+" exposes scores, weights, and protection without a default write action");
             }
         }
 
-        static void CheckOptimizationPresetLayout(Action<bool,string> check,Size size,float fontScale)
+        static void CheckOptimizationPresetLayout(Action<bool,string> check,Size size,float fontScale,bool weighted=false)
         {
             var frame=new GrowthFocusTests.Fixture().Capture();
             var plan=AttributeOptimizer.Create(frame,new GrowthOptions(),AttributeOptimizationMode.Preserve);
-            using(var dialog=new AttributePresetDialog(null,null,plan.Tiers))
+            using(var dialog=new AttributePresetDialog(null,weighted?AttributeOptimizationPreset.WeightedDefault:null,plan.Tiers))
             using(var font=new Font(dialog.Font.FontFamily,dialog.Font.SizeInPoints*fontScale))
             {
                 dialog.Font=font;
@@ -249,12 +254,43 @@ namespace Fm24Editor
                 var footer=Named(dialog,"DialogActions");
                 CheckContained(check,dialog,context,editor,footer);
                 var fields=new[]{Named(editor,"OptimizationPresets"),actions,Named(editor,"OptimizationPresetGrid")};
+                if(weighted)
+                {
+                    var setup=Named(editor,"OptimizationWeightSettings");
+                    fields=fields.Concat(new[]{setup,Named(editor,"OptimizationWeightHint")}).ToArray();
+                    CheckToolbar(check,setup,context+" numeric settings",setup.Controls.Cast<Control>().ToArray());
+                    var strategy=(ComboBox)Named(setup,"OptimizationWeightStrategy");
+                    check(strategy.Height>=strategy.PreferredHeight &&
+                        strategy.Width>=strategy.Items.Cast<object>().Max(item=>TextRenderer.MeasureText(item.ToString(),strategy.Font).Width)+
+                        SystemInformation.VerticalScrollBarWidth,context+" shows both strategy labels in full");
+                }
                 CheckContained(check,editor,context+" controls ("+
                     string.Join(", ",fields.Select(field=>field.Name+" "+field.Bounds))+")",fields);
                 CheckContained(check,actions,context+" commands",actions.Controls.Cast<Control>().ToArray());
                 CheckContained(check,footer,context+" footer",footer.Controls.Cast<Control>().ToArray());
                 check(dialog.CancelButton==Named(footer,"CloseOptimizationPresets") && dialog.AcceptButton==null,
                     context+" keeps Esc available without a default Enter action");
+            }
+        }
+
+        static void CheckWeightPasteLayout(Action<bool,string> check,Size size,float fontScale)
+        {
+            var frame=new GrowthFocusTests.Fixture().Capture();
+            var draft=AttributeOptimizationPreset.WeightedDefault;
+            var plan=AttributeOptimizer.Create(frame,new GrowthOptions(),AttributeOptimizationMode.Preserve,null,draft);
+            using(var dialog=new AttributeWeightPasteDialog(draft,plan.Tiers))
+            using(var font=new Font(dialog.Font.FontFamily,dialog.Font.SizeInPoints*fontScale))
+            {
+                dialog.Font=font;
+                ResizeFixture(check,dialog,size,clientArea:true);
+                var body=Named(dialog,"OptimizationWeightPasteBody");
+                var footer=Named(dialog,"DialogActions");
+                var input=(TextBox)Named(body,"OptimizationWeightPasteInput");
+                CheckContained(check,dialog,"weight paste",body,footer);
+                CheckContained(check,body,"weight paste input",Named(body,"OptimizationWeightPasteHint"),input);
+                CheckContained(check,footer,"weight paste commands",footer.Controls.Cast<Control>().ToArray());
+                check(input.AcceptsReturn && dialog.AcceptButton==null && dialog.CancelButton==Named(footer,"CloseOptimizationWeightPaste"),
+                    "Enter creates a line in pasted text and Esc closes without applying the draft");
             }
         }
 
@@ -377,6 +413,12 @@ namespace Fm24Editor
             CheckOptimizationLayout(check,new Size(928,590),1.4f,floorConflict:true);
             CheckOptimizationPresetLayout(check,new Size(480,390),1.4f);
             CheckOptimizationPresetLayout(check,new Size(620,540),1f);
+            var numeric=AttributeOptimizationPreset.WeightedDefault.WithWeight(2,8.5m).WithWeight(0,0m);
+            CheckOptimizationLayout(check,new Size(928,590),1.4f,preset:numeric);
+            CheckOptimizationLayout(check,new Size(1280,780),1f,preset:numeric);
+            CheckOptimizationPresetLayout(check,new Size(480,390),1.4f,weighted:true);
+            CheckOptimizationPresetLayout(check,new Size(620,540),1f,weighted:true);
+            CheckWeightPasteLayout(check,new Size(460,335),1.4f);
             using(var form=new MainForm(false,false))
             {
                 CheckGrowthPreviewLayout(check,form,new Size(760,540),1.4f);

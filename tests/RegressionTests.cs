@@ -348,6 +348,7 @@ namespace Fm24Editor
                 GrowthSquadTests.Run(Check);
                 AttributeOptimizerTests.Run(Check);
                 AttributeOptimizerPresetTests.Run(Check);
+                WeightedAttributeOptimizerTests.Run(Check);
                 PositionAbilityTests.Run(Check);
                 EarlySaveTests.Run(Check);
                 DefaultPlayerDatabaseTests.Run(Check);

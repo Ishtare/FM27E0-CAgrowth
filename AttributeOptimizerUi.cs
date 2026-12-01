@@ -23,6 +23,8 @@ namespace Fm24Editor
         readonly Label summary=new Label{Name="OptimizationSummary",AutoSize=true,Padding=new Padding(4,2,4,4),ForeColor=MainForm.UiMuted};
         readonly TextBox unmet=ReadOnlyNote("OptimizationUnmetHighlights");
         readonly TextBox details=ReadOnlyNote("OptimizationTierDetails");
+        readonly TabPage breakdown=new TabPage("分层与保护"){BackColor=Color.White,Padding=new Padding(4)};
+        readonly Label hint=new Label{Name="OptimizationSettingsHint",AutoSize=true,Padding=new Padding(0,6,0,4),ForeColor=MainForm.UiMuted};
         readonly Button apply=new Button{Name="ApplyAttributeOptimization",Text="应用当前方案",Width=145};
         public AttributeOptimizationResult Plan {get;private set;}
         bool failed,canSwitchMode;
@@ -41,7 +43,7 @@ namespace Fm24Editor
             this.frame=frame;roles=options.Clone();Name="AttributeOptimizationDialog";
             SelectedPreset=initialPreset??AttributeOptimizationPreset.Default;
             SelectedPresetName=initialPresetName??SelectedPreset.Name??
-                (SelectedPreset.HasOverrides?"未保存方案":AttributeOptimizationPreset.DefaultName);
+                (SelectedPreset.IsWeighted?"数值权重（未保存）":SelectedPreset.HasOverrides?"未保存方案":AttributeOptimizationPreset.DefaultName);
             MainForm.StyleWorkspaceDialog(this,"一键属性优化");
             Size=new Size(1080,760);MinimumSize=new Size(920,610);
 
@@ -75,8 +77,7 @@ namespace Fm24Editor
             targetCa.Anchor=AnchorStyles.Left;
             caInputs.Controls.Add(targetCa);caInputs.Controls.Add(usePa);
             MainForm.StyleButton(switchMode);
-            var hint=new Label{Name="OptimizationSettingsHint",AutoSize=true,Padding=new Padding(0,6,0,4),ForeColor=MainForm.UiMuted,Text="按培养预设分层。实际位置、熟练度和双脚计入估算，定位球保持原值。"};
-            if(roles.LimitsUnselected)hint.Text+=" 本次仅调整自选范围内的可计费属性。";
+            UpdateSettingsHint();
             var presets=new Button{Name="EditOptimizationPresets",Text="分配方案与属性分档…",AutoSize=true,TabIndex=4};MainForm.StyleButton(presets);
             var restore=new Button{Name="RestoreFromEarlySave",Text="恢复默认／开档属性…",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=6};MainForm.StyleButton(restore);
             var reload=new Button{Name="OptimizationReload",Text="重新读取球员资料",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=7};MainForm.StyleButton(reload);
@@ -141,10 +142,10 @@ namespace Fm24Editor
             fitUnmet(unmet,EventArgs.Empty);
             var resultTabs=new TabControl{Name="OptimizationResultTabs",Dock=DockStyle.Fill,TabIndex=1};
             var comparison=new TabPage("属性对比"){BackColor=Color.White,Padding=new Padding(4)};
-            var breakdown=new TabPage("分层与保护"){BackColor=Color.White,Padding=new Padding(4)};
             var toolbar=new FlowLayoutPanel{Name="OptimizationComparisonFilter",Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,TabIndex=0};
             toolbar.Controls.Add(changesOnly);
             foreach(string title in new[]{"属性","当前","方案","变化","依据"})grid.Columns.Add(title,title);grid.Columns[0].FillWeight=105;grid.Columns[1].FillWeight=50;grid.Columns[2].FillWeight=50;grid.Columns[3].FillWeight=50;grid.Columns[4].FillWeight=125;grid.TabIndex=1;
+            grid.Columns.Add(new DataGridViewTextBoxColumn{Name="Weight",HeaderText="权重",FillWeight=57,Visible=false,DisplayIndex=1});
             MainForm.StyleWorkspaceGrid(grid);
             grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
             grid.AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCellsExceptHeaders;
@@ -171,6 +172,7 @@ namespace Fm24Editor
                     if(dialog.ShowDialog(this)!=DialogResult.OK)return;
                     SelectedPreset=dialog.Preset;
                     SelectedPresetName=dialog.SchemeName;
+                    UpdateSettingsHint();
                     RefreshPlan();
                 }
             };
@@ -216,21 +218,65 @@ namespace Fm24Editor
             {
                 var plan=AttributeOptimizer.Create(frame,roles,(AttributeOptimizationMode)mode.SelectedIndex,RequestedTargetCa,SelectedPreset);
                 DrawComparison(plan);
-                DrawTiers(plan);
+                breakdown.Text=plan.WeightPreset==null?"分层与保护":"权重与保护";
+                if(plan.WeightPreset==null)DrawTiers(plan);
+                else DrawWeights(plan);
                 Plan=plan;apply.Enabled=!failed && plan.CanApply;
                 canSwitchMode=plan.Mode==AttributeOptimizationMode.Preserve && plan.Conflict!=null;
                 summary.ForeColor=plan.Conflict==null?MainForm.UiMuted:MainForm.UiWarningInk;
                 string headroom=plan.Conflict==null?"     未分配余量 "+plan.Remaining+" 点":
                     plan.Mode==AttributeOptimizationMode.Preserve?"     原属性超额 "+(-plan.Remaining)+" 点":"";
+                string allocation=plan.WeightPreset==null?"，余量补足 "+plan.FilledAttributes.Count()+" 项。":"。";
                 summary.Text="CA "+plan.SourceCa+" → "+plan.TargetCa+"     估算 RCA "+plan.BeforeRca+" → "+plan.AfterRca+
                     headroom+"\n分配方案  "+(SelectedPresetName.Length<=24?SelectedPresetName:SelectedPresetName.Substring(0,24)+"…")+"\n"+
-                    (plan.Conflict??("提高 "+plan.Increased+" 项，降低 "+plan.Decreased+" 项，余量补足 "+plan.FilledAttributes.Count()+" 项。计费位置 "+
+                    (plan.Conflict??("提高 "+plan.Increased+" 项，降低 "+plan.Decreased+" 项"+allocation+"计费位置 "+
                     Zh.Z(FmLayout.Positions[plan.AfterSlot])+"。"+(apply.Enabled?"":"当前无需调整。")))+
                     (Math.Max(plan.BeforeRca,plan.AfterRca)>200?"\n游戏推荐 CA 最高显示 200。此处列出未封顶的估算。":"\n可在游戏内对照同一球员的推荐 CA。");
             }
             catch(Exception ex){grid.Rows.Clear();unmet.Clear();details.Clear();summary.Text=ex.Message;}
             switchMode.Visible=canSwitchMode;
             layoutSettings();
+        }
+
+        void UpdateSettingsHint()
+        {
+            hint.Text=SelectedPreset.IsWeighted?"按数值权重分配。留空保留原值，填 0 在重新分配时使用全局下限。":
+                "按培养预设分层。实际位置、熟练度和双脚计入估算，定位球保持原值。";
+            if(roles.LimitsUnselected)hint.Text+=" 本次仅调整自选范围内的可计费属性。";
+        }
+
+        void DrawWeights(AttributeOptimizationResult plan)
+        {
+            var preset=plan.WeightPreset;
+            string strategy=preset.Strategy==AttributeWeightStrategy.Smooth?"平滑分配":"极限顶满";
+            string totals="加权总分 "+WeightedAttributeOptimizer.Score(plan,plan.Before).ToString("0.##")+" → "+
+                WeightedAttributeOptimizer.Score(plan,plan.After).ToString("0.##");
+            string starting=plan.Mode==AttributeOptimizationMode.Redistribute?"全局下限 "+preset.Floor:"按原值起步";
+            unmet.Text=strategy+" · "+starting+Environment.NewLine+totals;
+            unmet.SelectionStart=0;unmet.ScrollToCaret();
+            var lines=new List<string>{"分配方案  "+SelectedPresetName,totals,
+                "估算 RCA "+plan.BeforeRca+" → "+plan.AfterRca+"，目标 CA "+plan.TargetCa};
+            if(plan.Conflict!=null)lines.Add(plan.Conflict);
+            lines.Add("");
+            for(int i=0;i<AttributeOptimizationPreset.AttributeCount;i++)
+                lines.Add(AttributeName(i)+"  权重 "+DisplayWeight(preset,i)+"  "+Display(plan.Before[i])+" → "+
+                    Display(plan.After[i])+" · "+WeightedBasis(plan,i));
+            details.Text=string.Join(Environment.NewLine,lines);
+            details.SelectionStart=0;details.ScrollToCaret();
+        }
+
+        static string DisplayWeight(AttributeOptimizationPreset preset,int i)
+        { return preset.WeightAt(i).HasValue?AttributeOptimizationPreset.FormatWeight(preset.WeightAt(i)):"—"; }
+
+        static string WeightedBasis(AttributeOptimizationResult plan,int i)
+        {
+            string protection=plan.Tiers.ForcedProtectionOf(i);
+            if(protection!=null)return "保持原值 · "+protection;
+            decimal? weight=plan.WeightPreset.WeightAt(i);
+            if(!weight.HasValue)return "留空 · 保持原值";
+            if(plan.Conflict!=null)return "预算不足 · 保持原值";
+            if(weight>0)return "按数值权重分配";
+            return plan.Mode==AttributeOptimizationMode.Redistribute?"全局下限":"保持原值 · 非正权重";
         }
 
         void DrawTiers(AttributeOptimizationResult plan)
@@ -305,19 +351,26 @@ namespace Fm24Editor
         {
             grid.Rows.Clear();
             if(plan==null)return;
-            for(int i=0;i<54;i++)
+            bool weighted=plan.WeightPreset!=null;
+            grid.Columns["Weight"].Visible=weighted;
+            for(int i=0;i<AttributeOptimizationPreset.AttributeCount;i++)
             {
                 int delta=plan.After[i]-plan.Before[i];
                 if(changesOnly.Checked && delta==0)continue;
                 var tier=plan.Tiers.TierOf(i);
-                string basis=tier==AttributeTier.Protected?"保持原值 · "+plan.Tiers.ProtectionOf(i):RoleAttributeTiers.Label(tier);
-                if(tier!=AttributeTier.Protected && plan.Tiers.Preset.At(i)!=AttributePriority.FollowRole)basis+=" · 自定义";
-                if(tier!=AttributeTier.Protected && plan.Profile.WithinTierPriority(i)>0)basis+=" · 档内优先";
-                if(plan.After[i]>plan.BeforeFill[i])basis+=" · 余量 +"+Display(plan.After[i]-plan.BeforeFill[i]);
+                string basis;
+                if(weighted)basis=WeightedBasis(plan,i);
+                else
+                {
+                    basis=tier==AttributeTier.Protected?"保持原值 · "+plan.Tiers.ProtectionOf(i):RoleAttributeTiers.Label(tier);
+                    if(tier!=AttributeTier.Protected && plan.Tiers.Preset.At(i)!=AttributePriority.FollowRole)basis+=" · 自定义";
+                    if(tier!=AttributeTier.Protected && plan.Profile.WithinTierPriority(i)>0)basis+=" · 档内优先";
+                    if(plan.After[i]>plan.BeforeFill[i])basis+=" · 余量 +"+Display(plan.After[i]-plan.BeforeFill[i]);
+                }
                 int row=grid.Rows.Add(AttributeName(i),Display(plan.Before[i]),Display(plan.After[i]),
-                    (delta>0?"+":"")+Display(delta),basis);
+                    (delta>0?"+":"")+Display(delta),basis,weighted?DisplayWeight(plan.WeightPreset,i):null);
                 grid.Rows[row].Cells[3].Style.ForeColor=delta<0?MainForm.UiErrorInk:delta>0?MainForm.UiSuccessInk:MainForm.UiMuted;
-                if(tier==AttributeTier.Core || tier==AttributeTier.Supporting)
+                if(!weighted && (tier==AttributeTier.Core || tier==AttributeTier.Supporting))
                     grid.Rows[row].Cells[4].Style.ForeColor=tier==AttributeTier.Core?Color.FromArgb(25,73,145):MainForm.UiSuccessInk;
             }
         }

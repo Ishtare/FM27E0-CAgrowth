@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
+using System.Xml.Linq;
 
 namespace Fm24Editor
 {
@@ -193,7 +194,7 @@ namespace Fm24Editor
                 const string root="<AttributeOptimizerPresets version='1'>";
                 const string suffix="</AttributeOptimizerPresets>";
                 const string good="<Preset name='Example'><Attribute index='2' priority='Core'/></Preset>";
-                foreach(string invalid in new[]{"<broken",root.Replace("'1'","'2'")+good+suffix,
+                foreach(string invalid in new[]{"<broken",root.Replace("'1'","'3'")+good+suffix,
                     root+good.Replace("priority='Core'","priority='4'")+suffix,
                     root+good.Replace("priority='Core'","priority='Invalid'")+suffix,
                     root+good.Replace("index='2'","index='54'")+suffix,
@@ -248,11 +249,84 @@ namespace Fm24Editor
             }
         }
 
+        static void CheckMixedStore(Action<bool,string> check)
+        {
+            string folder=Path.Combine(Path.GetTempPath(),"FM27-mixed-presets-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                string path=Path.Combine(folder,AttributePresetStore.FileName);
+                string export=Path.Combine(folder,"mixed"+AttributePresetStore.ExportExtension);
+                var store=new AttributePresetStore(path);
+                var tiers=Preset();
+                var weighted=AttributeOptimizationPreset.WeightedDefault.Named("Weight test")
+                    .WithWeightSettings(7,AttributeWeightStrategy.Smooth).WithWeight(Finishing,8.5m)
+                    .WithWeight(Crossing,0m).WithWeight(Passing,-2.125m).WithWeight(Acceleration,0.0000000000000000000000000001m);
+                store.Save(tiers);
+                check((string)XElement.Load(path).Attribute("version")=="1" && store.Load().Single().SameAs(tiers),
+                    "the pure tier library keeps the exact v1 form and mapping");
+                store.Save(weighted);
+                var mixed=XElement.Load(path);
+                var item=mixed.Elements("Preset").Single(e=>(string)e.Attribute("mode")=="weighted");
+                check((string)mixed.Attribute("version")=="2" && (string)item.Attribute("floor")=="7" &&
+                    (string)item.Attribute("strategy")=="smooth","mixed XML publishes weighted mode, floor and smooth strategy in v2");
+                var seen=store.Load();
+                var roundtrip=seen.Single(preset=>preset.IsWeighted);
+                check(seen.Length==2 && seen.Any(preset=>preset.SameAs(tiers)) && roundtrip.SameAs(weighted),
+                    "mixed storage preserves both legacy tiers and all weighted data");
+                check(roundtrip.WeightAt(Crossing)==0 && roundtrip.WeightAt(Dribbling)==null &&
+                    !item.Elements("Attribute").Any(e=>(int)e.Attribute("index")==Dribbling),
+                    "mixed storage round trips explicit zero and omits empty attributes");
+                AttributePresetStore.Export(export,tiers);
+                check((string)XElement.Load(export).Attribute("version")=="1" && AttributePresetStore.Import(export).SameAs(tiers),
+                    "a tier-only export stays v1 when taken from a mixed library");
+                AttributePresetStore.Export(export,weighted);
+                check((string)XElement.Load(export).Attribute("version")=="2" && AttributePresetStore.Import(export).SameAs(weighted),
+                    "weighted standalone export round trips in v2");
+                var extreme=weighted.WithWeightSettings(1,AttributeWeightStrategy.Extreme);
+                AttributePresetStore.Export(export,extreme);
+                check(XElement.Load(export).Element("Preset").Attribute("strategy")==null &&
+                    AttributePresetStore.Import(export).SameAs(extreme),"omitted strategy reads as extreme and permits floor 1");
+
+                byte[] persisted=File.ReadAllBytes(path);
+                using(var readLock=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+                    Reject<IOException>(()=>store.Save(extreme,weighted),check,"failed v2 atomic replacement propagates I/O error");
+                check(File.ReadAllBytes(path).SequenceEqual(persisted) && !Directory.GetFiles(folder,"*.tmp").Any(),
+                    "failed v2 atomic replacement keeps both schemes and removes staging files");
+                const string v2="<AttributeOptimizerPresets version='2'>";
+                const string suffix="</AttributeOptimizerPresets>";
+                const string valid="<Preset name='Numeric' mode='weighted' floor='6'><Attribute index='2' weight='4.5'/></Preset>";
+                foreach(string invalid in new[]{v2.Replace("'2'","'1'")+valid+suffix,
+                    v2+valid.Replace("weighted","unknown")+suffix,
+                    v2+valid.Replace("floor='6'","floor='11'")+suffix,
+                    v2+valid.Replace("floor='6'","floor='6' strategy='invalid'")+suffix,
+                    v2+valid.Replace("weight='4.5'","weight='Infinity'")+suffix,
+                    v2+valid.Replace("weight='4.5'","weight=''")+suffix,
+                    v2+valid.Replace("weight='4.5'","priority='Core'")+suffix,
+                    v2+valid.Replace("</Preset>","<Attribute index='2' weight='0'/></Preset>")+suffix})
+                {
+                    File.WriteAllText(export,invalid);
+                    Reject<InvalidDataException>(()=>store.Save(AttributePresetStore.Import(export)),check,
+                        "invalid mixed XML is rejected before it reaches the local library: "+invalid);
+                }
+                check(File.ReadAllBytes(path).SequenceEqual(persisted),"invalid weighted imports keep the existing v2 library untouched");
+                store.Delete(weighted);
+                check((string)XElement.Load(path).Attribute("version")=="1" && store.Load().Single().SameAs(tiers),
+                    "removing the last weighted scheme writes the remaining tier library in v1");
+            }
+            finally
+            {
+                foreach(string file in Directory.GetFiles(folder))File.Delete(file);
+                Directory.Delete(folder);
+            }
+        }
+
         public static void Run(Action<bool,string> check)
         {
             CheckPlans(check);
             CheckFillAndGrowth(check);
             CheckStoreAndEditor(check);
+            CheckMixedStore(check);
         }
     }
 }

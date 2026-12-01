@@ -34,11 +34,11 @@ function Assert-Excluded([scriptblock]$Action,[string]$Expected) {
     Assert-Isolation $rejected "The release guard permitted $relative."
 }
 
-function New-FixtureZip([string]$Path,[string]$Entry) {
+function New-FixtureZip([string]$Path,[string]$Entry,[string]$Content='offline fixture') {
     $zip = [IO.Compression.ZipFile]::Open($Path,[IO.Compression.ZipArchiveMode]::Create)
     try {
         $writer = [IO.StreamWriter]::new($zip.CreateEntry($Entry).Open())
-        try { $writer.Write('offline fixture') } finally { $writer.Dispose() }
+        try { $writer.Write($Content) } finally { $writer.Dispose() }
     } finally { $zip.Dispose() }
 }
 
@@ -72,6 +72,22 @@ try {
         Assert-Excluded { Read-ZipHashes $sourceZip } 'Unexpected personal configuration in a public ZIP'
         $shareZip = Join-Path $fixture.FullName "share-$index.zip"
         New-FixtureZip $shareZip "package/$relative"
+        Assert-Excluded { Read-ZipHashes $shareZip 'package/' } 'Unexpected personal configuration in a public ZIP'
+        Remove-Item -LiteralPath $private
+    }
+
+    $v2 = '<AttributeOptimizerPresets version="2"><Preset name="Weight test" mode="weighted" floor="6" strategy="smooth"><Attribute index="2" weight="8.5"/><Attribute index="7" weight="0"/></Preset></AttributeOptimizerPresets>'
+    foreach ($relative in @('attribute-optimizer-presets.xml','nested/weighted.fm27-attribute-preset.xml')) {
+        $index++
+        $private = Join-Path $package.FullName $relative
+        [IO.File]::WriteAllText($private,$v2)
+        Assert-Excluded { Assert-SourcePrivacy $package.FullName @($relative) } 'runtime or generated file'
+        Assert-Excluded { Get-PackageHashes $package.FullName $exeName } 'Unexpected runtime or empty file'
+        $sourceZip = Join-Path $fixture.FullName "source-$index.zip"
+        New-FixtureZip $sourceZip $relative $v2
+        Assert-Excluded { Read-ZipHashes $sourceZip } 'Unexpected personal configuration in a public ZIP'
+        $shareZip = Join-Path $fixture.FullName "share-$index.zip"
+        New-FixtureZip $shareZip "package/$relative" $v2
         Assert-Excluded { Read-ZipHashes $shareZip 'package/' } 'Unexpected personal configuration in a public ZIP'
         Remove-Item -LiteralPath $private
     }

@@ -110,17 +110,33 @@ namespace Fm24Editor
         public int Estimate(byte[] attributes) { int slot; return Estimate(attributes, out slot); }
         public int Estimate(byte[] attributes, out int limitingSlot)
         {
+            double unused;
+            return Estimate(attributes, false, out limitingSlot, out unused);
+        }
+
+        internal int EstimateForAllocation(byte[] attributes, out double rankingRca)
+        {
+            int slot;
+            return Estimate(attributes, true, out slot, out rankingRca);
+        }
+
+        int Estimate(byte[] attributes, bool computeRankingRca, out int limitingSlot, out double rankingRca)
+        {
             int best = 0; limitingSlot = -1;
+            rankingRca = double.NegativeInfinity;
             foreach (int slot in slots)
             {
-                int candidate = EstimateColumn(attributes, Columns[slot]);
+                double continuous;
+                int candidate = EstimateColumn(attributes, Columns[slot], computeRankingRca, out continuous);
                 int retained = Math.Max(1, (candidate * Retention[familiarity[slot]] + 50) / 100);
                 if (retained > best) { best = retained; limitingSlot = slot; }
+                if (computeRankingRca)
+                    rankingRca = Math.Max(rankingRca, continuous * Retention[familiarity[slot]] / 100.0);
             }
             return best; // Deliberately uncapped. A displayed 200 must never buy extra attributes.
         }
 
-        int EstimateColumn(byte[] values, int column)
+        int EstimateColumn(byte[] values, int column, bool computeRankingRca, out double rankingRca)
         {
             double sum = 0, total = 0; int count = 0;
             for (int i = 0; i < 54; ++i)
@@ -141,12 +157,7 @@ namespace Fm24Editor
             {
                 int deduction = Math.Min(CombinationCost / 3, candidate / 4);
                 double baseline = ((candidate - deduction) / 20.0 + 6) * 5;
-                double excess = 0;
-                for (int i = 0; i < 54; ++i)
-                    excess += Excess(values[i], Weights[i,column], baseline, threshold);
-                excess += Excess(firstFoot, footWeight, baseline, threshold);
-                if (bothFeet) excess += Excess(values[24], footWeight, baseline, threshold);
-                double error = baseline - (sum + excess * 3.75) / total;
+                double error = baseline - AdjustedMean(values, column, firstFoot, bothFeet, sum, total, threshold, baseline);
                 int correction = error >= 0 ? Math.Max(1,(int)(error + .5)) : (int)(error - .5);
                 int limit = Math.Max(1, 5 - pass / 10);
                 correction = Math.Max(-limit, Math.Min(limit, correction));
@@ -162,7 +173,37 @@ namespace Fm24Editor
                 candidate -= Math.Sign(correction);
                 if (candidate <= 0) candidate = initial;
             }
+            rankingRca = computeRankingRca
+                ? ContinuousRca(values, column, firstFoot, bothFeet, sum, total, threshold)
+                : 0;
             return candidate;
+        }
+
+        double ContinuousRca(byte[] values, int column, int firstFoot, bool bothFeet, double sum, double total, double threshold)
+        {
+            // For allocation order only, find the zero of the same residual without quantizing the baseline.
+            double low = 0, high = 100;
+            for (int pass = 0; pass < 22; pass++)
+            {
+                double mid = (low + high) / 2;
+                if (mid < AdjustedMean(values, column, firstFoot, bothFeet, sum, total, threshold, mid)) low = mid;
+                else high = mid;
+            }
+            double net = ((low + high) / 2 / 5 - 6) * 20;
+            // Undo the continuous form of min(combination cap, RCA / 4). Keep the
+            // ordering signal below 1 as well so the integer floor cannot create free steps.
+            return net + Math.Min(CombinationCost / 3, Math.Max(0, net / 3));
+        }
+
+        static double AdjustedMean(byte[] values, int column, int firstFoot, bool bothFeet,
+            double sum, double total, double threshold, double baseline)
+        {
+            double excess = 0;
+            for (int i = 0; i < 54; i++)
+                excess += Excess(values[i], Weights[i,column], baseline, threshold);
+            excess += Excess(firstFoot, Feet[column], baseline, threshold);
+            if (bothFeet) excess += Excess(values[24], Feet[column], baseline, threshold);
+            return (sum + excess * 3.75) / total;
         }
 
         static double Excess(int value, double weight, double baseline, double threshold)

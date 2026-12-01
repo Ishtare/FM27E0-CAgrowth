@@ -13,6 +13,7 @@ namespace Fm24Editor
         public readonly byte[] Before, BeforeFill, After, Positions;
         public readonly GrowthProfile Profile;
         public readonly RoleAttributeTiers Tiers;
+        public readonly AttributeOptimizationPreset WeightPreset;
         public readonly int SourceCa, RawPa, Cap, TargetCa, BeforeRca, BeforeFillRca, AfterRca, BeforeSlot, AfterSlot;
         public readonly AttributeOptimizationMode Mode;
         public readonly string Conflict;
@@ -22,11 +23,13 @@ namespace Fm24Editor
         public IEnumerable<int> FilledAttributes { get { return Enumerable.Range(0,54).Where(i=>After[i]>BeforeFill[i]); } }
         public bool CanApply { get { return Conflict==null && Remaining>=0 && (TargetCa>SourceCa || Increased+Decreased>0); } }
         internal AttributeOptimizationResult(GrowthStep frame, int targetCa, byte[] after, GrowthProfile profile,RoleAttributeTiers tiers,
-            AttributeOptimizationMode mode, PositionAbility model, string conflict,byte[] beforeFill=null)
+            AttributeOptimizationMode mode, PositionAbility model, string conflict,byte[] beforeFill=null,
+            AttributeOptimizationPreset weightPreset=null)
         {
             Before=(byte[])frame.Attributes.Clone(); After=after; Positions=(byte[])frame.Positions.Clone();
             SourceCa=frame.Ca; RawPa=frame.RawPa; Cap=frame.Cap; TargetCa=targetCa;
             Profile=profile; Tiers=tiers; Mode=mode; Conflict=conflict;
+            WeightPreset=weightPreset;
             BeforeFill=beforeFill??(byte[])after.Clone();
             BeforeRca=model.Estimate(Before, out BeforeSlot); AfterRca=model.Estimate(After, out AfterSlot);
             BeforeFillRca=model.Estimate(BeforeFill);
@@ -53,7 +56,9 @@ namespace Fm24Editor
             int targetCa=Math.Max(frame.Ca,Math.Min(maximum,requestedCa??frame.Ca));
             var model=new PositionAbility(frame.Positions);
             var profile=roles.ResolveProfile(frame.Positions);
-            var tiers=new RoleAttributeTiers(profile,model,roles.SupportScope,preset??AttributeOptimizationPreset.Default);
+            bool weighted=preset!=null && preset.IsWeighted;
+            var tierPreset=weighted?AttributeOptimizationPreset.Default:preset??AttributeOptimizationPreset.Default;
+            var tiers=new RoleAttributeTiers(profile,model,roles.SupportScope,tierPreset);
             var original=frame.Attributes;
             int beforeRca=model.Estimate(original);
             if(mode==AttributeOptimizationMode.Preserve && beforeRca>targetCa)
@@ -61,9 +66,11 @@ namespace Fm24Editor
                 string reason="原有属性需要 "+beforeRca+" 点，超出预算 "+(beforeRca-targetCa)+" 点。";
                 reason+=beforeRca<=maximum?
                     "将目标 CA 调至 "+beforeRca+" 或更高可继续保留特点。":"可尝试恢复原属性，或选“重新分配”。";
-                return new AttributeOptimizationResult(frame,targetCa,(byte[])original.Clone(),profile,tiers,mode,model,reason);
+                return new AttributeOptimizationResult(frame,targetCa,(byte[])original.Clone(),profile,tiers,mode,model,reason,
+                    weightPreset:weighted?preset:null);
             }
 
+            if(weighted)return WeightedAttributeOptimizer.Create(frame,targetCa,profile,tiers,mode,model,preset);
             var after=(byte[])original.Clone();
             var budget=new AttributeBudget(model,targetCa);
             if(mode==AttributeOptimizationMode.Redistribute)
@@ -147,6 +154,11 @@ namespace Fm24Editor
                result.TargetCa<result.SourceCa || result.TargetCa>MaximumTargetCa(result.SourceCa,result.RawPa,result.Cap) ||
                result.AfterRca>result.TargetCa)
                 throw new InvalidDataException("属性方案的估算值超出所选预算或预览已变化。");
+            if(result.WeightPreset!=null)
+            {
+                WeightedAttributeOptimizer.Validate(result,model);
+                return;
+            }
             for(int i=0;i<54;i++)
             {
                 var tier=result.Tiers.TierOf(i);
@@ -167,10 +179,14 @@ namespace Fm24Editor
         {
             AttributeOptimizer.Validate(result);
             if(!result.CanApply) return false;
+            string allocation=result.WeightPreset==null
+                ?"余量补足 "+result.FilledAttributes.Count()+" 项。"
+                :"加权总分 "+WeightedAttributeOptimizer.Score(result,result.Before).ToString("0.##")+" → "+
+                    WeightedAttributeOptimizer.Score(result,result.After).ToString("0.##")+"。";
             return ApplyReviewedAttributes(player,frame,"一键属性优化",
                 "CA "+frame.Ca+" → "+result.TargetCa+"，整套属性估算 RCA "+result.BeforeRca+" → "+result.AfterRca+
                 "，未分配余量 "+result.Remaining+" 点。\n提高 "+result.Increased+" 项，降低 "+result.Decreased+
-                " 项。余量补足 "+result.FilledAttributes.Count()+" 项。",()=>frame.PlanOptimization(result));
+                " 项。"+allocation,()=>frame.PlanOptimization(result));
         }
 
         bool ApplyReviewedAttributes(Player player,GrowthStep frame,string title,string details,Action prepare)
