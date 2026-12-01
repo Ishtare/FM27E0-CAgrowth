@@ -41,7 +41,7 @@ namespace Fm24Editor
             if(updates.Length==0)return;
 
             // Merge with the latest file under an exclusive lock. Publish the new file atomically.
-            using(var locked=new FileStream(path+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None))
+            using(var locked=AtomicXmlFile.Lock(path))
             {
                 var document=ReadDocument();
                 var keys=new HashSet<string>(updates.Select(update=>update.Key),StringComparer.Ordinal);
@@ -49,15 +49,8 @@ namespace Fm24Editor
                 foreach(var update in updates)
                     document.Add(WriteOptions(update.Key,preferences[update.Player.Uid]));
                 var next=Index(document);
-                string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-                try
-                {
-                    document.Save(temp);
-                    if(File.Exists(path))File.Replace(temp,path,null);
-                    else File.Move(temp,path);
-                    entries=next;
-                }
-                finally { if(File.Exists(temp))File.Delete(temp); }
+                AtomicXmlFile.Save(path,document);
+                entries=next;
             }
         }
 
@@ -145,6 +138,26 @@ namespace Fm24Editor
                     new XElement("Excluded",string.Join(",",options.Support.Excluded.OrderBy(i=>i))),
                     options.Support.Targets.OrderBy(pair=>pair.Key).Select(pair=>new XElement("Target",
                         new XAttribute("Index",pair.Key),new XAttribute("Value",pair.Value)))));
+        }
+    }
+
+    static class AtomicXmlFile
+    {
+        public static FileStream Lock(string path)
+        {
+            return new FileStream(path+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        }
+
+        public static void Save(string path,XElement document)
+        {
+            string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try
+            {
+                document.Save(temp);
+                if(File.Exists(path))File.Replace(temp,path,null);
+                else File.Move(temp,path);
+            }
+            finally { if(File.Exists(temp))File.Delete(temp); }
         }
     }
 }

@@ -4,6 +4,12 @@
 /growth-preferences.xml
 /growth-preferences.xml.lock
 /growth-preferences.xml.*.tmp
+attribute-optimizer-presets.xml
+attribute-optimizer-presets.xml.lock
+attribute-optimizer-presets.xml.*.tmp
+*.fm27-attribute-preset.xml
+*.fm27-attribute-preset.xml.lock
+*.fm27-attribute-preset.xml.*.tmp
 /changes.log
 *.log
 *.fm

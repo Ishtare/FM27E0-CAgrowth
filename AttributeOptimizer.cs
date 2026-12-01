@@ -42,7 +42,7 @@ namespace Fm24Editor
         { return rawPa>current && rawPa==cap && rawPa<=200 ? rawPa : current; }
 
         public static AttributeOptimizationResult Create(GrowthStep frame,GrowthOptions roles,
-            AttributeOptimizationMode mode,int? requestedCa=null)
+            AttributeOptimizationMode mode,int? requestedCa=null,AttributeOptimizationPreset preset=null)
         {
             if(mode!=AttributeOptimizationMode.Preserve && mode!=AttributeOptimizationMode.Redistribute)
                 throw new ArgumentOutOfRangeException("mode");
@@ -53,7 +53,7 @@ namespace Fm24Editor
             int targetCa=Math.Max(frame.Ca,Math.Min(maximum,requestedCa??frame.Ca));
             var model=new PositionAbility(frame.Positions);
             var profile=roles.ResolveProfile(frame.Positions);
-            var tiers=new RoleAttributeTiers(profile,model,roles.SupportScope);
+            var tiers=new RoleAttributeTiers(profile,model,roles.SupportScope,preset??AttributeOptimizationPreset.Default);
             var original=frame.Attributes;
             int beforeRca=model.Estimate(original);
             if(mode==AttributeOptimizationMode.Preserve && beforeRca>targetCa)
@@ -151,8 +151,9 @@ namespace Fm24Editor
             {
                 var tier=result.Tiers.TierOf(i);
                 int fill=result.After[i]-result.BeforeFill[i];
+                bool locked=tier==AttributeTier.Protected || !Editable(result.Profile,i) || !model.Counts(i);
                 if(fill<0 || fill%5!=0 ||
-                    (tier==AttributeTier.Protected || !Editable(result.Profile,i) || !model.Counts(i)) && result.Before[i]!=result.After[i] ||
+                    locked && (result.Before[i]!=result.BeforeFill[i] || result.Before[i]!=result.After[i]) ||
                     result.Mode==AttributeOptimizationMode.Preserve && result.After[i]<result.Before[i] ||
                     result.Mode==AttributeOptimizationMode.Redistribute && tier!=AttributeTier.Protected &&
                         result.After[i]<RoleAttributeTiers.Floor(tier))

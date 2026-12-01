@@ -18,13 +18,35 @@ namespace Fm24Editor
         static readonly string[] Labels = {"蓝档 · 核心","绿档 · 重要","白档 · 基础","末档 · 其余","保留项"};
         readonly GrowthProfile profile;
         readonly AttributeTier[] tiers;
+        readonly AttributeTier[] roleDefaults;
+        readonly string[] forcedProtection;
         readonly int[][] members;
+        public readonly AttributeOptimizationPreset Preset;
 
-        public RoleAttributeTiers(GrowthProfile profile,PositionAbility model,ICollection<int> editableScope=null)
+        public RoleAttributeTiers(GrowthProfile profile,PositionAbility model,ICollection<int> editableScope=null,
+            AttributeOptimizationPreset preset=null)
         {
             this.profile=profile;
-            tiers = Enumerable.Range(0,54).Select(i => editableScope!=null && !editableScope.Contains(i)
-                ? AttributeTier.Protected : Classify(profile,model,i)).ToArray();
+            Preset=preset;
+            if(preset==null)
+            {
+                tiers = Enumerable.Range(0,54).Select(i => editableScope!=null && !editableScope.Contains(i)
+                    ? AttributeTier.Protected : Classify(profile,model,i)).ToArray();
+            }
+            else
+            {
+                roleDefaults=new AttributeTier[AttributeOptimizationPreset.AttributeCount];
+                forcedProtection=new string[roleDefaults.Length];
+                tiers=new AttributeTier[roleDefaults.Length];
+                for(int i=0;i<tiers.Length;i++)
+                {
+                    var roleTier=Classify(profile,model,i);
+                    roleDefaults[i]=roleTier;
+                    forcedProtection[i]=roleTier==AttributeTier.Protected?ProtectionReason(model,i):
+                        editableScope!=null && !editableScope.Contains(i)?"未勾选，范围外保护":null;
+                    tiers[i]=forcedProtection[i]!=null?AttributeTier.Protected:ApplyPriority(preset.At(i),roleTier);
+                }
+            }
             members = Enumerable.Range(0,Targets.Length).Select(tier =>
                 Enumerable.Range(0,tiers.Length).Where(i => (int)tiers[i]==tier)
                     .OrderByDescending(profile.WithinTierPriority).ThenByDescending(profile.Priority)
@@ -32,6 +54,11 @@ namespace Fm24Editor
         }
 
         public AttributeTier TierOf(int index) { return tiers[index]; }
+        public AttributeTier RoleDefaultOf(int index) { return roleDefaults==null?tiers[index]:roleDefaults[index]; }
+        public string ForcedProtectionOf(int index)
+        { return forcedProtection==null?(tiers[index]==AttributeTier.Protected?"属性保护":null):forcedProtection[index]; }
+        public string ProtectionOf(int index)
+        { return ForcedProtectionOf(index)??(tiers[index]==AttributeTier.Protected?"方案锁定原值":null); }
         public int[] Members(AttributeTier tier) { return members[(int)tier]; }
         public static int Target(AttributeTier tier) { return Targets[(int)tier]; }
         public static int Floor(AttributeTier tier) { return Floors[(int)tier]; }
@@ -84,6 +111,28 @@ namespace Fm24Editor
             if(profile.Core.Contains(index))return AttributeTier.Core;
             if(profile.Supporting.Contains(index))return AttributeTier.Supporting;
             return Foundation.Contains(index) || Basics.Contains(index) ? AttributeTier.Foundation : AttributeTier.Other;
+        }
+
+        static AttributeTier ApplyPriority(AttributePriority priority,AttributeTier roleTier)
+        {
+            switch(priority)
+            {
+                case AttributePriority.Core: return AttributeTier.Core;
+                case AttributePriority.Supporting: return AttributeTier.Supporting;
+                case AttributePriority.Standard: return AttributeTier.Foundation;
+                case AttributePriority.Low: return AttributeTier.Other;
+                case AttributePriority.KeepOriginal: return AttributeTier.Protected;
+                default: return roleTier;
+            }
+        }
+
+        static string ProtectionReason(PositionAbility model,int index)
+        {
+            if(GrowthProfile.IsSetPiece(index))return "定位球保护";
+            if(index==24 || index==25)return "双脚保护";
+            if(!model.Counts(index))return "实际位置不计费";
+            if(!GrowthProfile.Developable(index) || Preserved.Contains(index))return "固定保护";
+            return "当前角色不适用";
         }
     }
 

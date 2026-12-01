@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $gitExe = (Get-Command git.exe -ErrorAction Stop).Source
 $utf8 = [Text.UTF8Encoding]::new($false)
-$growthRuntimePath = '(?i)(^|/)growth-preferences\.xml(?:\.lock|\.[^/]+\.tmp)?(/|$)'
+$personalRuntimePath = '(?i)(^|/)(?:(?:growth-preferences|attribute-optimizer-presets)\.xml|[^/]*\.fm27-attribute-preset\.xml)(?:\.lock|\.[^/]+\.tmp)?(/|$)'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Invoke-ReleaseGit([string]$Directory,[string[]]$Arguments) {
@@ -75,6 +75,9 @@ function Read-ZipHashes([string]$Path,[string]$Prefix = '') {
             $name = $entry.FullName.Replace('\','/')
             if (-not $name.StartsWith($Prefix,[StringComparison]::Ordinal)) { throw "Unexpected ZIP path: $name" }
             $relative = $name.Substring($Prefix.Length)
+            if ($relative -match $personalRuntimePath) {
+                throw "Unexpected personal configuration in a public ZIP: $relative"
+            }
             if ($relative -match '(^/|(^|/)\.\.(/|$)|:)' -or $hashes.ContainsKey($relative)) {
                 throw "Invalid or repeated ZIP path: $relative"
             }
@@ -113,7 +116,7 @@ function Get-PackageHashes([string]$Directory,[string]$ExeName) {
     foreach ($file in (Get-SafeFiles $Directory)) {
         $name = $file.FullName.Substring($Directory.Length+1).Replace('\','/')
         if ($name -eq 'SHA256SUMS.txt') { continue }
-        if ($file.Length -le 0 -or $name -match $growthRuntimePath -or
+        if ($file.Length -le 0 -or $name -match $personalRuntimePath -or
             $name -match '(?i)(^|/)(names|settings\.txt|\.git)(/|$)|\.(log|fm|pdb)$') {
             throw "Unexpected runtime or empty file in a public package: $name"
         }
@@ -134,7 +137,7 @@ $binaryPathPattern = '(?i)[A-Z]:[\\/]+(?:Users|Documents and Settings|Desktop)[\
 function Assert-SourcePrivacy([string]$Directory,[string[]]$Paths) {
     $findings = @()
     foreach ($path in $Paths) {
-        if ($path -match $growthRuntimePath -or
+        if ($path -match $personalRuntimePath -or
             $path -match '(?i)(^/|(^|/)\.\.(/|$)|:|(^|/)(\.git|names|\.release-cache)(/|$)|(^|/)(settings\.txt|\.env[^/]*?)$|\.(exe|pdb|log|zip|fm|fmf|user|suo)$)' -or
             ($path -match '(?i)\.dll$' -and $path -ne 'third-party/libzstd.dll')) {
             $findings += "$path (runtime or generated file)"

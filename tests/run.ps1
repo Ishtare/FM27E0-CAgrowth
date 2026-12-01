@@ -10,4 +10,6 @@ $sources += @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | Se
 & $compiler -nologo -codepage:65001 -platform:x64 "-out:$output" -main:Fm24Editor.RegressionTests -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Core.dll -r:System.Web.Extensions.dll "-resource:$(Join-Path $project 'official-names.tsv'),FM27E0.official-names.tsv" "-resource:$(Join-Path $project 'name-coverage.txt'),FM27E0.name-coverage.txt" "-resource:$(Join-Path $project 'name-data/name-bank.gz'),FM27E0.name-bank.gz" $sources
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $output
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $PSScriptRoot 'ReleaseIsolationTests.ps1')
+exit 0

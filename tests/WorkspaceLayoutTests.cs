@@ -234,6 +234,30 @@ namespace Fm24Editor
             }
         }
 
+        static void CheckOptimizationPresetLayout(Action<bool,string> check,Size size,float fontScale)
+        {
+            var frame=new GrowthFocusTests.Fixture().Capture();
+            var plan=AttributeOptimizer.Create(frame,new GrowthOptions(),AttributeOptimizationMode.Preserve);
+            using(var dialog=new AttributePresetDialog(null,null,plan.Tiers))
+            using(var font=new Font(dialog.Font.FontFamily,dialog.Font.SizeInPoints*fontScale))
+            {
+                dialog.Font=font;
+                ResizeFixture(check,dialog,size,clientArea:true);
+                string context="optimization preset editor at "+size+" and font "+fontScale;
+                var editor=Named(dialog,"OptimizationPresetEditor");
+                var actions=Named(editor,"OptimizationPresetActions");
+                var footer=Named(dialog,"DialogActions");
+                CheckContained(check,dialog,context,editor,footer);
+                var fields=new[]{Named(editor,"OptimizationPresets"),actions,Named(editor,"OptimizationPresetGrid")};
+                CheckContained(check,editor,context+" controls ("+
+                    string.Join(", ",fields.Select(field=>field.Name+" "+field.Bounds))+")",fields);
+                CheckContained(check,actions,context+" commands",actions.Controls.Cast<Control>().ToArray());
+                CheckContained(check,footer,context+" footer",footer.Controls.Cast<Control>().ToArray());
+                check(dialog.CancelButton==Named(footer,"CloseOptimizationPresets") && dialog.AcceptButton==null,
+                    context+" keeps Esc available without a default Enter action");
+            }
+        }
+
         static void CheckGrowthPreviewLayout(Action<bool,string> check,MainForm form,Size size,float fontScale)
         {
             var fixture=new GrowthFocusTests.Fixture();
@@ -351,6 +375,8 @@ namespace Fm24Editor
             CheckOptimizationLayout(check,new Size(1056,700),1f);
             CheckOptimizationLayout(check,new Size(1280,780),1.4f);
             CheckOptimizationLayout(check,new Size(928,590),1.4f,floorConflict:true);
+            CheckOptimizationPresetLayout(check,new Size(480,390),1.4f);
+            CheckOptimizationPresetLayout(check,new Size(620,540),1f);
             using(var form=new MainForm(false,false))
             {
                 CheckGrowthPreviewLayout(check,form,new Size(760,540),1.4f);
