@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add the Allocation presets and attribute tiers editor to one-click attribute optimization. Eligible attributes can follow the role defaults, use Core, Important, Standard or Low priority, or keep their original value.
+- Use the effective tiers in both the main allocation and the remaining-budget pass. Protected attributes, zero-cost attributes across the player's counted positions and enabled selection limits take precedence. Fixed attributes retain their applicable RCA cost. The CA pricing formula and directed CA growth are unchanged.
+- Save named presets beside the executable in attribute-optimizer-presets.xml. Import or export individual presets as .fm27-attribute-preset.xml files. The preview shows the active preset, overrides and reasons for protected values.
+- Pass 35,476 offline assertions, including 38 release-isolation checks. The maintainer completed in-game acceptance spot checks.
+
 ## v1.1.36 (modified release, 2026-12-01)
 
 - Refresh the selected club and its squads from live data. Publish verified rows even when a player record cannot be confirmed, refresh the affiliate shown on the CA growth page, and remove released players with leftover team pointers. Skip unresolved new pointers and report when to attach and scan again.

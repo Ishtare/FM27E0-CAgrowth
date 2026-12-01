@@ -433,13 +433,20 @@ try {
         $testOutput
         if ($testExit -ne 0) { throw 'tests\run.ps1 failed.' }
     } finally { Pop-Location }
-    $passed = [regex]::Match(($testOutput -join [Environment]::NewLine),'(?m)^PASS:\s*(\d+)\s+assertions\b')
-    if (-not $passed.Success -or [int]$passed.Groups[1].Value -lt 35342) {
-        throw 'Release requires at least 35,342 passing offline assertions.'
+    $testReport = $testOutput -join [Environment]::NewLine
+    $passed = [regex]::Match($testReport,'(?m)^PASS:\s*(\d+)\s+assertions\b')
+    $isolation = [regex]::Match($testReport,'(?m)^Release isolation: (\d+) assertions passed\.\r?$')
+    if (-not $passed.Success -or -not $isolation.Success) {
+        throw 'Release requires successful reports from the regression and release isolation suites.'
+    }
+    $regressionAssertions = [int]$passed.Groups[1].Value
+    $assertions = $regressionAssertions + [int]$isolation.Groups[1].Value
+    if ($regressionAssertions -lt 35342 -or $assertions -lt 35476) {
+        throw 'Release requires at least 35,476 passing offline assertions, including the 35,342 core regression floor.'
     }
     $buildExe = Join-Path $snapshot $exeName
     Assert-ReleaseExe $buildExe $Version
-    Set-ReleaseNotes $snapshot $Version ([int]$passed.Groups[1].Value)
+    Set-ReleaseNotes $snapshot $Version $assertions
 
     $snapshotFiles = @($tracked | Where-Object {$_ -notin $renamedOld}) + $renamedNew
     Assert-SourcePrivacy $snapshot $snapshotFiles
