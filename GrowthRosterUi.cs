@@ -102,7 +102,7 @@ namespace Fm24Editor
         DateTime? GrowthToday()
         {
             if(fm==null || !Safety.On("date"))return null;
-            try{var date=fm.ReadGameDate();return date.HasValue?(DateTime?)Birthdays.Decode(date.Value):null;}catch{return null;}
+            try{var date=fm.ReadGameDate();return date.HasValue?(DateTime?)FmDate.Decode(date.Value):null;}catch{return null;}
         }
         void FillGrowthRosterInfo(DataGridViewRow row,Player p,DateTime? today)
         {

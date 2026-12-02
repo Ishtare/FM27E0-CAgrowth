@@ -356,6 +356,7 @@ namespace Fm24Editor
                 NativeEngineTests.Run(Check);
                 ClubCatalogTests.Run(Check);
                 ClubFinanceTests.Run(Check);
+                PlayerWriteBoundaryTests.Run(Check);
                 RosterRefreshTests.Run(Check);
                 PerformanceMaintenanceTests.Run(Check);
                 WorkspaceLayoutTests.Run(Check);

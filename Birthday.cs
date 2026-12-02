@@ -2,18 +2,58 @@
 // See CHANGELOG.md; GPL-3.0-or-later with ADDITIONAL-TERMS.txt.
 using System;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 namespace Fm24Editor
 {
-    static class Birthdays
+    static class FmDate
     {
+        public static bool TryDecode(uint packed, int minYear, int maxYear, out DateTime date)
+        {
+            int year = (int)(packed >> 16), day = (int)(packed & 0x1FF);
+            date = default(DateTime);
+            if (year < minYear || year > maxYear || day < 1 || day > (DateTime.IsLeapYear(year) ? 366 : 365))
+                return false;
+            date = new DateTime(year, 1, 1).AddDays(day - 1);
+            return true;
+        }
+
         public static DateTime Decode(uint packed)
         {
-            int year=(int)(packed>>16),day=(int)(packed&0x1FF);
-            if(year<1901 || year>2200 || day<1 || day>(DateTime.IsLeapYear(year)?366:365))throw new InvalidDataException("出生日期无效，当前保持只读。");
-            return new DateTime(year,1,1).AddDays(day-1);
+            DateTime date;
+            if (!TryDecode(packed, 1901, 2200, out date)) throw new InvalidDataException("FM 日期无效。");
+            return date;
+        }
+
+        public static uint WithDate(uint old, DateTime date)
+        {
+            return ((uint)date.Year << 16) | (old & 0xFE00u) | (uint)date.DayOfYear;
+        }
+    }
+
+    static class Birthdays
+    {
+        public const int MinYear = 1901, MaxYear = 2099;
+        public const string InvalidInput = "出生日期须为 1901–2099 年的有效日期，格式为 YYYY-MM-DD，例如 2005-06-30。";
+
+        public static bool TryParse(string text, out DateTime date)
+        {
+            return DateTime.TryParseExact((text ?? "").Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date) &&
+                date.Year >= MinYear && date.Year <= MaxYear;
+        }
+
+        public static bool TryDecode(uint packed, out DateTime date)
+        {
+            return FmDate.TryDecode(packed, MinYear, MaxYear, out date);
+        }
+
+        public static DateTime Decode(uint packed)
+        {
+            DateTime date;
+            if (!TryDecode(packed, out date)) throw new InvalidDataException("出生日期无效，当前保持只读。");
+            return date;
         }
         public static int AgeOn(DateTime born,DateTime today)
         {
@@ -37,8 +77,9 @@ namespace Fm24Editor
         public static uint Pack(uint old,DateTime born,DateTime today)
         {
             int age=AgeOn(born,today);
-            if(born.Year<1901 || born.Date>today.Date || age<1 || age>120)throw new ArgumentException("出生日期应对应 1-120 岁，且不能晚于当前游戏日期。");
-            return ((uint)born.Year<<16)|(old&0xFE00u)|(uint)born.DayOfYear;
+            if (born.Year < MinYear || born.Year > MaxYear) throw new ArgumentException(InvalidInput);
+            if(born.Date>today.Date || age<1 || age>120)throw new ArgumentException("出生日期应对应 1-120 岁，且不能晚于当前游戏日期。");
+            return FmDate.WithDate(old, born);
         }
     }
     sealed class BirthdayEditorDialog : Form
@@ -67,9 +108,13 @@ namespace Fm24Editor
             layout.Controls.Add(new Label { Text = "当前游戏日期", AutoSize = true }, 0, 1);
             layout.Controls.Add(new Label { Text = today.ToString("yyyy-MM-dd"), AutoSize = true }, 1, 1);
 
-            Age = new NumericUpDown { Name = "BirthdayAge", Minimum = 1, Maximum = 120, Value = originalAge, Width = 95, TabIndex = 0 };
+            var earliest = new DateTime(Math.Max(Birthdays.MinYear, today.Year - 121), 1, 1);
+            var latest = today.AddYears(-1);
+            if (latest.Year > Birthdays.MaxYear) latest = new DateTime(Birthdays.MaxYear, 12, 31);
+            Age = new NumericUpDown { Name = "BirthdayAge", Minimum = Math.Max(1, Birthdays.AgeOn(latest, today)),
+                Maximum = Math.Min(120, Birthdays.AgeOn(earliest, today)), Value = originalAge, Width = 95, TabIndex = 0 };
             Birthday = new DateTimePicker { Name = "BirthdayDate", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd",
-                Width = 155, MinDate = new DateTime(Math.Max(1901,today.Year-121),1,1), MaxDate = today.AddYears(-1), Value = original, TabIndex = 1 };
+                Width = 155, MinDate = earliest, MaxDate = latest, Value = original, TabIndex = 1 };
             layout.Controls.Add(new Label { Text = "年龄（岁）", AutoSize = true }, 0, 2);
             layout.Controls.Add(Age, 1, 2);
             layout.Controls.Add(new Label { Text = "出生日期", AutoSize = true }, 0, 3);
@@ -120,8 +165,16 @@ namespace Fm24Editor
                     var age=dialog.Age;var date=dialog.Birthday;var preview=dialog.Preview;var apply=dialog.ApplyButton;
                     bool syncing=false;
                     Action update=()=>{int value=Birthdays.AgeOn(date.Value,today);preview.Text="出生日期："+original.ToString("yyyy-MM-dd")+" → "+date.Value.ToString("yyyy-MM-dd")+"；年龄："+originalAge+" → "+value+" 岁";apply.Enabled=value>=1 && value<=120 && date.Value.Date!=original.Date;};
-                    age.ValueChanged+=delegate {if(syncing)return;syncing=true;date.Value=Birthdays.WithAge(original,today,(int)age.Value);syncing=false;update();};
-                    date.ValueChanged+=delegate {if(syncing)return;syncing=true;int value=Birthdays.AgeOn(date.Value,today);if(value>=1 && value<=120)age.Value=value;syncing=false;update();};
+                    age.ValueChanged+=delegate
+                    {
+                        if (syncing) return;
+                        syncing = true;
+                        var target = Birthdays.WithAge(original, today, (int)age.Value);
+                        date.Value = target < date.MinDate ? date.MinDate : target > date.MaxDate ? date.MaxDate : target;
+                        syncing = false;
+                        update();
+                    };
+                    date.ValueChanged+=delegate {if(syncing)return;syncing=true;int value=Birthdays.AgeOn(date.Value,today);if(value>=age.Minimum && value<=age.Maximum)age.Value=value;syncing=false;update();};
                     apply.Click+=delegate
                     {
                         try

@@ -90,7 +90,7 @@ namespace Fm24Editor
                     var individual=options.Clone();
                     if(options.UsesAttributes)
                     {
-                        var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,target.P,PlayerGuards(target.P));int? age=GrowthSupportPlanner.Age(target.P.Born,Birthdays.Decode(frame.Day));
+                        var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,target.P,PlayerGuards(target.P));int? age=GrowthSupportPlanner.Age(target.P.Born,FmDate.Decode(frame.Day));
                         if(target.P.Uid!=uid)individual=options.ForAnotherPlayer(frame.Positions,frame.Attributes,frame.Ca,age);
                         individual.CreateState(frame.Positions,frame.Attributes,frame.Ca,age);
                     }
@@ -183,7 +183,7 @@ namespace Fm24Editor
                     if(!Safety.On("core") || !Safety.On("date"))throw new InvalidOperationException("属性或游戏日期尚未通过检查。");
                     var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,target.P,PlayerGuards(target.P));
                     target.StartCa=frame.Ca;target.Cap=frame.Cap;
-                    target.Focus=target.Options.CreateState(frame.Positions,frame.Attributes,frame.Ca,GrowthSupportPlanner.Age(target.P.Born,Birthdays.Decode(frame.Day)));
+                    target.Focus=target.Options.CreateState(frame.Positions,frame.Attributes,frame.Ca,GrowthSupportPlanner.Age(target.P.Born,FmDate.Decode(frame.Day)));
                     foreach(var item in target.Focus.SupportItems)target.Options.Support.Targets[item.Index]=item.Target;
                 }
                 else
@@ -283,7 +283,7 @@ namespace Fm24Editor
                 player=RefreshSelectedPlayer(player);
                 var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,player,PlayerGuards(player));
                 GrowTarget target;growWatch.TryGetValue(player.Person,out target);
-                var focus=growOn && target!=null && target.Focus!=null?target.Focus:options.CreateState(frame.Positions,frame.Attributes,frame.Ca,GrowthSupportPlanner.Age(player.Born,Birthdays.Decode(frame.Day)));
+                var focus=growOn && target!=null && target.Focus!=null?target.Focus:options.CreateState(frame.Positions,frame.Attributes,frame.Ca,GrowthSupportPlanner.Age(player.Born,FmDate.Decode(frame.Day)));
                 using(var dialog=BuildGrowthPreview(player,frame,focus))dialog.ShowDialog(this);
             }
             catch(Exception ex){MessageBox.Show(ex.Message,"成长预览不可用");}

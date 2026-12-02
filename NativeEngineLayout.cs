@@ -153,7 +153,7 @@ namespace Fm24Editor
                 if(reader.Ptr(manager)!=module+DateType)throw new InvalidDataException("当前游戏日期未通过构建检查。");
                 address=manager+0x7DC;
             }
-            Birthdays.Decode(BitConverter.ToUInt32(reader.Bytes(address,4),0));return address;
+            FmDate.Decode(BitConverter.ToUInt32(reader.Bytes(address,4),0));return address;
         }
     }
 }

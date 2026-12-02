@@ -405,9 +405,11 @@ namespace Fm24Editor
                 throw new InvalidDataException("游戏日期无效，成长已停止。");
             return value & 0xFFFF01FFu;
         }
+        internal static bool SupportsPa(int raw) { return raw != 0 && raw >= -100 && raw <= 200; }
+
         static int PaCap(short raw)
         {
-            if (raw == 0 || raw > 200 || raw < -100) throw new InvalidDataException("PA 超出已支持范围。");
+            if (!SupportsPa(raw)) throw new InvalidDataException("PA 超出已支持范围。");
             return raw > 0 ? raw : Math.Min(200, -2 * raw);
         }
         public static GrowthStep Capture(Func<ulong,int,byte[]> read, Func<uint?> readDay, Player player,
@@ -506,7 +508,7 @@ namespace Fm24Editor
         public void PlanRestore(AttributeRestoreSource source,bool restoreCa,bool extraFields,int uid)
         {
             if(Edits.Count!=0 || source==null || source.Uid!=uid || PlayerUid!=uid ||
-               (!source.FromDatabase && (!source.GameDate.HasValue || source.GameDate.Value>Birthdays.Decode(Day))) ||
+               (!source.FromDatabase && (!source.GameDate.HasValue || source.GameDate.Value>FmDate.Decode(Day))) ||
                (restoreCa && !source.CanRestoreCa(Cap)))
                 throw new InvalidDataException("恢复来源、球员身份或可恢复的 CA 范围已变化。");
             var after=RestoredAttributes(source,extraFields);

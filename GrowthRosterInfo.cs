@@ -163,7 +163,7 @@ namespace Fm24Editor
                     var borrowing=Team(r.Ptr(loan+layout.ContractTeam));
                     if(borrowing==null || borrowing.Club!=current.Club || owner.Club==current.Club)
                         throw new InvalidDataException("租借归属与当前效力球队不一致");
-                    try{info.LoanEnd=Birthdays.Decode(BitConverter.ToUInt32(r.Bytes(loan+layout.ContractExpiry,4),0));}catch{info.LoanEnd=null;}
+                    try{info.LoanEnd=FmDate.Decode(BitConverter.ToUInt32(r.Bytes(loan+layout.ContractExpiry,4),0));}catch{info.LoanEnd=null;}
                     if(today.HasValue && info.LoanEnd.HasValue && info.LoanEnd.Value.Date<today.Value.Date)
                         throw new InvalidDataException("当前指针保留了已到期租借，需重新读取确认");
                     info.Loan=GrowthLoanState.Active;info.Note="租借合同、所属人及当前效力俱乐部已核对";

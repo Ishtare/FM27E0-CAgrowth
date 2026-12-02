@@ -1925,7 +1925,8 @@ CurrentDateRva = 0x56237C8
         int[] loadedStatus = new int[0];
         byte[] loadedPersonality;
         ulong loadedContract; int loadedWage; uint loadedExpiry;
-        int loadedAbilityRow, loadedCa = -1, loadedPa = -1;
+        int loadedAbilityRow, loadedCa, loadedPa;
+        bool loadedAbilityAvailable;
         int loadedTransferRow = -1, loadedAsk = -1;
         // extra number rows on the Players tab (height, weight, reputations): address, width in bytes, range, value when loaded
         class NumRow { public int Row; public string Name; public ulong Addr; public int Bytes, Min, Max, Old; }
@@ -3042,7 +3043,7 @@ CurrentDateRva = 0x56237C8
             if (contractOnlyStaff > 0) r.Diagnostics.Add("职员扫描：另有 " + contractOnlyStaff + " 名职员通过身份及合同核对，可查找；属性不可编辑。");
             try
             {
-                DateTime? today=null;try{var packed=fm.ReadGameDate();if(packed.HasValue)today=Birthdays.Decode(packed.Value);}catch{}
+                DateTime? today=null;try{var packed=fm.ReadGameDate();if(packed.HasValue)today=FmDate.Decode(packed.Value);}catch{}
                 r.Growth=new GrowthDirectoryReader(fm.Read,GrowthReadLayout.From(fm)).Capture(r.Players,r.Clubs,today,token);
                 r.Diagnostics.Add(r.Growth.Note);
             }
@@ -3082,9 +3083,8 @@ CurrentDateRva = 0x56237C8
 
         static DateTime? BornFrom(byte[] head)
         {
-            int day = BitConverter.ToUInt16(head, (int)FmLayout.BirthDate) & 0x1FF, year = BitConverter.ToUInt16(head, (int)FmLayout.BirthDate + 2);
-            if (year > 1900 && year < 2100 && day >= 1 && day <= 366) return new DateTime(year, 1, 1).AddDays(day - 1);
-            return null;
+            DateTime birthday;
+            return Birthdays.TryDecode(BitConverter.ToUInt32(head, (int)FmLayout.BirthDate), out birthday) ? (DateTime?)birthday : null;
         }
 
         void FilterPlayers()
@@ -3145,7 +3145,11 @@ CurrentDateRva = 0x56237C8
             loadedPlayer = p;
             btnApplyPlayer.Enabled=Safety.On("core");
             btnOptimizeAttributes.Enabled=Safety.On("core") && Safety.On("ability") && Safety.On("date");
-            try { p.Born = Birthdays.Decode(fm.ReadU32(p.Person + FmLayout.BirthDate).Value); } catch { } loadedBlock = b;
+            var packedBirthday = fm.ReadU32(p.Person + FmLayout.BirthDate);
+            DateTime birthday;
+            if (packedBirthday.HasValue)
+                p.Born = Birthdays.TryDecode(packedBirthday.Value, out birthday) ? (DateTime?)birthday : null;
+            loadedBlock = b;
             int injuries = Safety.On("injury") ? InjuryCount(p) : 0;
             lblPlayer.Text = p.ToString() + "  " + DisplayAge(p.Born) + "   [UID " + p.Uid + "]" + "\n" + PlayerNames.Description(p) + "\n" + RetirementStatus(p) + (!Safety.On("injury") ? "" : injuries > 0 ? "   受伤（" + injuries + ")" : "   健康");
             btnHeal.Enabled = injuries > 0;
@@ -3181,12 +3185,13 @@ CurrentDateRva = 0x56237C8
 
             loadedAbilityRow = gridPos.Rows.Count;
             var ab = Safety.On("ability") ? fm.Read(p.Tail - FmLayout.AbilityBeforePerson, 4) : null;
-            loadedCa = ab == null ? -1 : BitConverter.ToInt16(ab, 0);
-            loadedPa = ab == null ? -1 : BitConverter.ToInt16(ab, 2);
-            if (ab != null)
+            loadedAbilityAvailable = ab != null;
+            if (loadedAbilityAvailable)
             {
+                loadedCa = BitConverter.ToInt16(ab, 0);
+                loadedPa = BitConverter.ToInt16(ab, 2);
                 gridPos.Rows.Add("当前能力（1-200）", loadedCa);
-                gridPos.Rows.Add("潜力上限（1-200）", loadedPa);
+                gridPos.Rows.Add("潜力上限（1–200 或动态值 −100–−1）", loadedPa);
             }
 
             loadedTransferRow = -1;
@@ -3396,8 +3401,8 @@ CurrentDateRva = 0x56237C8
                 if (f1 == null || l1 == null || c1 == null) { MessageBox.Show("请从建议列表中选择姓名，FM 只能使用数据库中已有的姓名。", "球员详情"); return; }
                 nFirst = f1.Value; nLast = l1.Value; nCommon = c1.Value;
                 DateTime d;
-                if (!DateTime.TryParseExact(dob.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) { MessageBox.Show("出生日期应采用 年-月-日 格式，例如 2005-06-30。", "球员详情"); return; }
-                nDob = ((uint)d.Year << 16) | (oDob & 0xFE00u) | (uint)d.DayOfYear;
+                if (!Birthdays.TryParse(dob.Text, out d)) { MessageBox.Show(Birthdays.InvalidInput, "球员详情"); return; }
+                nDob = FmDate.WithDate(oDob, d);
                 if (nat.SelectedItem != null) nNation = nations.First(kv => kv.Value == (string)nat.SelectedItem).Key;
                 var nTraits = (byte[])oTraits.Clone();
                 for (int i = 0; i < bits.Count; i++)
@@ -3407,7 +3412,7 @@ CurrentDateRva = 0x56237C8
                 }
 
                 var cur = fm.Read(p.Person, 0x100); var curT = fm.Read(p.Person + FmLayout.Traits, 8);
-                if (cur == null || curT == null || !cur.Skip(0x44).Take(0x30).SequenceEqual(head.Skip(0x44).Take(0x30)) || !cur.Skip(0x91).Take(4).SequenceEqual(head.Skip(0x91).Take(4)) || BitConverter.ToUInt64(cur, (int)FmLayout.BirthCity) != oCity || !curT.SequenceEqual(oTraits))
+                if (cur == null || curT == null || !cur.Skip(0x44).Take(0x30).SequenceEqual(head.Skip(0x44).Take(0x30)) || !cur.Skip(0x91).Take(4).SequenceEqual(head.Skip(0x91).Take(4)) || BitConverter.ToUInt32(cur, (int)FmLayout.BirthDate) != oDob || BitConverter.ToUInt64(cur, (int)FmLayout.BirthCity) != oCity || !curT.SequenceEqual(oTraits))
                 { MessageBox.Show("打开窗口后，游戏已更新这名球员的数据。请关闭窗口并重新打开。", "球员详情"); return; }
                 int n = 0;
                 Action<ulong, ulong, ulong, string> w8 = (off, oldv, newv, what) => { if (oldv != newv && WriteLogged(p.Person + off, BitConverter.GetBytes(newv), p.Name + ": " + what)) n++; };
@@ -3521,7 +3526,46 @@ CurrentDateRva = 0x56237C8
         void CreatePlayer()
         {
             if (loadedPlayer == null || fm == null) { MessageBox.Show("请先选择要重建的球员，建议使用本队履历较少的青年或预备队球员。", "新建球员"); return; }
-            var p = loadedPlayer;
+            using (var dialog = BuildCreatePlayerDialog(loadedPlayer)) dialog.ShowDialog(this);
+        }
+
+        static byte[] ReadPlayerRebuildHead(Func<ulong, int, byte[]> read, ulong person)
+        {
+            const int size = 0x100;
+            var head = read(person, size);
+            if (head == null || head.Length != size || FmLayout.BirthDate > (ulong)(head.Length - sizeof(uint)))
+                throw new InvalidDataException("球员头部或出生日期未能完整读取，本次未写入。请重新挂接并扫描。");
+            return head;
+        }
+
+        static byte[] BuildPlayerRebuildBlock(byte[] block, int main, Func<int, bool> extra, int level, int foot)
+        {
+            if (main < 0 || main >= FmLayout.PosCount)
+                throw new ArgumentException("请选择主要位置，主要位置的熟练度将设为 20。");
+            var nb = (byte[])block.Clone();
+            for (int k = 0; k < FmLayout.PosCount; k++) nb[k] = (byte)(k == main ? 20 : extra(k) ? 18 : 1);
+            bool keeper = main == 0;
+            var keys = new HashSet<int>(KeyFor(main));
+            for (int k = 0; k < FmLayout.PosCount; k++) if (extra(k)) keys.UnionWith(KeyFor(k));
+            for (int k = 0; k < FmLayout.AttrCount; k++)
+            {
+                int v = keys.Contains(k) ? level + 3 : level;
+                if (GkOnly.Contains(k) && !keeper) v = 2;
+                if (keeper && !keys.Contains(k) && k <= 10) v = Math.Max(3, level - 6);
+                nb[FmLayout.AttrStart + k] = (byte)(Math.Max(1, Math.Min(20, v)) * 5);
+            }
+            Action<int, int> set = (k, v) => nb[FmLayout.AttrStart + k] = (byte)(Math.Max(1, Math.Min(20, v)) * 5);
+            set(24, foot == 1 || foot == 2 ? 20 : Math.Max(6, level - 6));
+            set(25, foot == 0 || foot == 2 ? 20 : Math.Max(6, level - 6));
+            set(41, 3); set(44, Math.Min(20, level + 3)); set(47, Math.Min(20, level + 3)); set(48, 3); set(49, 14);
+            set(51, Math.Min(20, level + 4)); set(50, Math.Min(20, level + 3));
+            if (!FmLayout.ValidBlock(nb)) throw new InvalidDataException("生成的位置和属性未通过核对，本次未写入。");
+            return nb;
+        }
+
+        Form BuildCreatePlayerDialog(Player p)
+        {
+            var attached = fm;
             var dlg = new Form { Text = "新建球员 - 重建 " + p.DisplayName, Width = 640, Height = 690, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false };
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(10), AutoScroll = true };
             Func<Dictionary<string, ulong>, TextBox> nameBox = dict =>
@@ -3535,8 +3579,8 @@ CurrentDateRva = 0x56237C8
             foreach (var kv in nations.OrderBy(k => k.Value)) nat.Items.Add(kv.Value);
             ulong curNat = fm.ReadPtr(p.Person + FmLayout.Nation); string curNatName;
             if (nations.TryGetValue(curNat, out curNatName)) nat.SelectedItem = curNatName;
-            var pos = new ComboBox { Width = 160, DropDownStyle = ComboBoxStyle.DropDownList };
-            foreach (var s in FmLayout.Positions) pos.Items.Add(s); pos.SelectedItem = "前锋";
+            var pos = new ComboBox { Name = "RebuildPrimaryPosition", Width = 160, DropDownStyle = ComboBoxStyle.DropDownList };
+            pos.Items.AddRange(FmLayout.Positions);
             var extra = new CheckedListBox { Width = 300, Height = 90, CheckOnClick = true, MultiColumn = true, ColumnWidth = 60 };
             foreach (var s in FmLayout.Positions) extra.Items.Add(s);
             var foot = new ComboBox { Width = 160, DropDownStyle = ComboBoxStyle.DropDownList }; foot.Items.AddRange(new object[] { "右脚", "左脚", "双脚" }); foot.SelectedIndex = 0;
@@ -3585,50 +3629,56 @@ CurrentDateRva = 0x56237C8
                 if (common.Text.Trim().Length > 0 && !commonNames.TryGetValue(common.Text.Trim(), out eCommon))
                 { MessageBox.Show("FM 中没有这个常用名，请从建议列表选择或留空。", "新建球员"); return; }
                 DateTime d;
-                if (!DateTime.TryParseExact(dob.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) { MessageBox.Show("出生日期应采用 年-月-日 格式，例如 2005-06-30。", "新建球员"); return; }
+                if (!Birthdays.TryParse(dob.Text, out d)) { MessageBox.Show(Birthdays.InvalidInput, "新建球员"); return; }
                 if (nat.SelectedItem == null) { MessageBox.Show("请选择国籍。", "新建球员"); return; }
                 ulong eNat = nations.First(kv => kv.Value == (string)nat.SelectedItem).Key;
 
-                var block = fm.Read(p.Block, FmLayout.PosCount + FmLayout.AttrCount);
-                var head = fm.Read(p.Person, 0x80);
-                if (!FmLayout.ValidBlock(block) || head == null) { MessageBox.Show("这名球员的数据已经移位，请重新点「挂接并扫描」。", "新建球员"); return; }
-
-                // positions: main 20, extra 18, the rest 1
-                int main = pos.SelectedIndex; var nb = (byte[])block.Clone();
-                for (int k = 0; k < FmLayout.PosCount; k++) nb[k] = (byte)(k == main ? 20 : extra.GetItemChecked(k) ? 18 : 1);
-                // attributes suited to the position(s)
-                int L = (int)attr.Value; bool keeper = main == 0;
-                var keys = new HashSet<int>(KeyFor(main)); for (int k = 0; k < FmLayout.PosCount; k++) if (extra.GetItemChecked(k)) foreach (var i in KeyFor(k)) keys.Add(i);
-                for (int k = 0; k < FmLayout.AttrCount; k++)
+                int n;
+                string who = first.Text.Trim() + " " + last.Text.Trim();
+                try
                 {
-                    int v = keys.Contains(k) ? L + 3 : L;
-                    if (GkOnly.Contains(k) && !keeper) v = 2;
-                    if (keeper && !keys.Contains(k) && k <= 10) v = Math.Max(3, L - 6);
-                    nb[FmLayout.AttrStart + k] = (byte)(Math.Max(1, Math.Min(20, v)) * 5);
+                    if (fm != attached) throw new InvalidOperationException("挂接已变化，请重新打开球员资料。");
+                    VerifyRosterConnection();
+                    var head = ReadPlayerRebuildHead(attached.Read, p.Person);
+                    var block = attached.Read(p.Block, FmLayout.PosCount + FmLayout.AttrCount);
+                    if (!FmLayout.ValidBlock(block)) throw new InvalidDataException("球员属性未能完整读取，请重新挂接并扫描。");
+                    var nextBlock = BuildPlayerRebuildBlock(block, pos.SelectedIndex, extra.GetItemChecked, (int)attr.Value, foot.SelectedIndex);
+                    var edits = new List<EligibilityEdit>();
+                    Action<ulong, byte[], byte[], string> add = (address, before, after, label) =>
+                    {
+                        if (before == null || before.Length != after.Length)
+                            throw new InvalidDataException("原有球员资料未能完整读取。");
+                        if (!before.SequenceEqual(after))
+                            edits.Add(new EligibilityEdit { Address = address, Before = before, After = after, Label = who + "：" + label });
+                    };
+                    add(p.Block, block, nextBlock, "位置和属性");
+                    Action<ulong, ulong, string> pointer = (off, value, label) =>
+                        add(p.Person + off, BitConverter.GetBytes(BitConverter.ToUInt64(head, (int)off)), BitConverter.GetBytes(value), label);
+                    pointer(FmLayout.FirstNameEntry, eFirst, "名字");
+                    pointer(FmLayout.LastNameEntry, eLast, "姓氏");
+                    pointer(FmLayout.CommonNameEntry, eCommon, "常用名");
+                    pointer(FmLayout.Nation, eNat, "国籍 " + nat.SelectedItem);
+                    uint originalBirthday = BitConverter.ToUInt32(head, (int)FmLayout.BirthDate);
+                    add(p.Person + FmLayout.BirthDate, BitConverter.GetBytes(originalBirthday), BitConverter.GetBytes(FmDate.WithDate(originalBirthday, d)),
+                        "出生日期 " + dob.Text.Trim());
+                    if (Safety.On("ability"))
+                    {
+                        ulong address = p.Tail - FmLayout.AbilityBeforePerson;
+                        var bytes = BitConverter.GetBytes((short)ca.Value).Concat(BitConverter.GetBytes((short)pa.Value)).ToArray();
+                        add(address, attached.Read(address, bytes.Length), bytes, "CA " + ca.Value + " / PA " + pa.Value);
+                    }
+                    if (pers.SelectedIndex < 2 && Safety.On("personality"))
+                    {
+                        var bytes = pers.SelectedIndex == 0 ? new byte[] { 14, 18, 15, 16, 20, 15, 16, 2 } : new byte[] { 12, 12, 12, 12, 12, 12, 12, 6 };
+                        ulong address = p.Person + FmLayout.PersonalityAfterPerson;
+                        add(address, attached.Read(address, bytes.Length), bytes, "性格 " + pers.SelectedItem);
+                    }
+                    string error;
+                    if (!CommitPlayerEdits(attached, p, edits, "球员重建", out error)) throw new InvalidOperationException(error);
+                    n = edits.Count;
                 }
-                Action<int, int> set = (k, v) => nb[FmLayout.AttrStart + k] = (byte)(Math.Max(1, Math.Min(20, v)) * 5);
-                set(24, foot.SelectedIndex == 1 || foot.SelectedIndex == 2 ? 20 : Math.Max(6, L - 6));   // left foot
-                set(25, foot.SelectedIndex == 0 || foot.SelectedIndex == 2 ? 20 : Math.Max(6, L - 6));   // right foot
-                set(41, 3); set(44, Math.Min(20, L + 3)); set(47, Math.Min(20, L + 3)); set(48, 3); set(49, 14); set(51, Math.Min(20, L + 4)); set(50, Math.Min(20, L + 3));
+                catch (Exception ex) { MessageBox.Show(dlg, ex.Message, "新建球员未完成"); return; }
 
-                int n = 0; string who = first.Text.Trim() + " " + last.Text.Trim();
-                if (WriteLogged(p.Block, nb, p.Name + " -> " + who + "：位置和属性")) n++;
-                Action<ulong, ulong, string> w8 = (off, v, what) => { if (BitConverter.ToUInt64(head, (int)off) != v && WriteLogged(p.Person + off, BitConverter.GetBytes(v), who + ": " + what)) n++; };
-                w8(FmLayout.FirstNameEntry, eFirst, "名字");
-                w8(FmLayout.LastNameEntry, eLast, "姓氏");
-                w8(FmLayout.CommonNameEntry, eCommon, "常用名");
-                w8(FmLayout.Nation, eNat, "国籍 " + nat.SelectedItem);
-                uint oDob = BitConverter.ToUInt32(head, (int)FmLayout.BirthDate);
-                uint nDob = ((uint)d.Year << 16) | (oDob & 0xFE00u) | (uint)d.DayOfYear;
-                if (nDob != oDob && WriteLogged(p.Person + FmLayout.BirthDate, BitConverter.GetBytes(nDob), who + "：出生日期 " + dob.Text.Trim())) n++;
-                var abil = new byte[4]; BitConverter.GetBytes((short)ca.Value).CopyTo(abil, 0); BitConverter.GetBytes((short)pa.Value).CopyTo(abil, 2);
-                if (Safety.On("ability") && WriteLogged(p.Tail - FmLayout.AbilityBeforePerson, abil, who + ": CA " + ca.Value + " / PA " + pa.Value)) n++;
-                if (pers.SelectedIndex < 2 && Safety.On("personality"))
-                {
-                    // Adaptability, Ambition, Loyalty, Pressure, Professionalism, Sportsmanship, Temperament, Controversy
-                    var pv = pers.SelectedIndex == 0 ? new byte[] { 14, 18, 15, 16, 20, 15, 16, 2 } : new byte[] { 12, 12, 12, 12, 12, 12, 12, 6 };
-                    if (WriteLogged(p.Person + FmLayout.PersonalityAfterPerson, pv, who + "：性格 " + pers.SelectedItem)) n++;
-                }
                 if (fresh.Checked)
                 {
                     var s = ReadStatus(p);
@@ -3641,7 +3691,8 @@ CurrentDateRva = 0x56237C8
                 LoadPlayer(p);
             };
             Zh.Tree(dlg);
-            dlg.ShowDialog(this);
+            pos.SelectedIndex = Array.IndexOf(FmLayout.Positions, "ST");
+            return dlg;
         }
 
         // ---------- bonuses & clauses ----------
@@ -4077,6 +4128,62 @@ CurrentDateRva = 0x56237C8
 
         static int ToDisplay(int raw) { return Math.Max(1, Math.Min(20, (int)Math.Round(raw / 5.0, MidpointRounding.AwayFromZero))); }
 
+        // Read the contract draft before writing any of the player's fields.
+        bool TryPreparePlayerContract(out int wage, out uint expiry)
+        {
+            wage = loadedWage;
+            expiry = loadedExpiry;
+            if (loadedContract == 0) return true;
+
+            int row = FmLayout.PosCount + loadedStatus.Length;
+            double rate = Rate();
+            string wageText = Convert.ToString(gridPos.Rows[row].Cells[1].Value);
+            if (wageText != Money(loadedWage * rate * 52))
+            {
+                double yearly;
+                double weekly = ParseMoney(wageText, out yearly) ? yearly / rate / 52 : double.NaN;
+                if (!(weekly >= 0 && weekly <= 10000000))
+                {
+                    ShowOperationFeedback(FeedbackKind.Failed, "合同工资须为有效金额，折算后周薪须在 £0–£10,000,000 之间。");
+                    return false;
+                }
+                wage = (int)Math.Round(weekly);
+            }
+
+            string dateText = Convert.ToString(gridPos.Rows[row + 1].Cells[1].Value);
+            if (dateText != FromPacked(loadedExpiry).ToString("yyyy-MM-dd"))
+            {
+                DateTime date;
+                if (!DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date) ||
+                    date.Year < 1900 || date.Year > 2200)
+                {
+                    ShowOperationFeedback(FeedbackKind.Failed, "合同到期日须为 1900–2200 年的有效日期，格式为 YYYY-MM-DD。");
+                    return false;
+                }
+                expiry = FmDate.WithDate(loadedExpiry, date);
+            }
+            return true;
+        }
+
+        bool CommitPlayerEdits(FmProcess attached, Player player, IList<EligibilityEdit> edits, string category, out string error)
+        {
+            var guards = PlayerGuards(player);
+            ulong? save = scannedSaveLoads;
+            Func<bool> samePlayer = () => fm == attached && btnScan.Enabled && Safety.On("core") &&
+                (!save.HasValue || SaveLoadCount(attached) == save) && RosterPlayerIdentity.Matches(attached.Read, guards);
+            if (!EligibilityTransaction.Apply(attached.Read, attached.Write, edits, samePlayer, out error, category: category))
+                return false;
+
+            int previousGroup = curGroup;
+            if (edits.Count > 1) curGroup = ++lastGroup;
+            try
+            {
+                foreach (var edit in edits) RecordLoggedChange(edit.Address, edit.Before, edit.After, edit.Label);
+            }
+            finally { curGroup = previousGroup; }
+            return true;
+        }
+
         void ApplyPlayer()
         {
             if (loadedPlayer == null || loadedBlock == null || fm==null || !Safety.On("core"))
@@ -4111,7 +4218,62 @@ CurrentDateRva = 0x56237C8
                 return;
             }
 
+            gridPos.EndEdit();
             int written = 0, skipped = 0;
+            var beforePositions = current.Take(FmLayout.PosCount).ToArray();
+            var positions = (byte[])beforePositions.Clone();
+            for (int k = 0; k < positions.Length; k++)
+            {
+                int v;
+                if (!int.TryParse(Convert.ToString(gridPos.Rows[k].Cells[1].Value), out v)) continue;
+                v = Math.Max(1, Math.Min(20, v));
+                if (v == loadedBlock[k]) continue;
+                if (beforePositions[k] != loadedBlock[k]) { skipped++; continue; }
+                positions[k] = (byte)v;
+            }
+            if (!positions.Contains((byte)20))
+            {
+                ShowOperationFeedback(FeedbackKind.Failed, "至少需要保留 1 个熟练度为 20 的位置，否则重新扫描时球员会被排除。本次修改未写入。");
+                return;
+            }
+
+            var oldAbility = new[] { loadedCa, loadedPa };
+            var ability = loadedAbilityAvailable && Safety.On("ability") ? (int[])oldAbility.Clone() : null;
+            if (ability != null)
+            {
+                for (int k = 0; k < ability.Length; k++)
+                {
+                    int v;
+                    bool parsed = int.TryParse(Convert.ToString(gridPos.Rows[loadedAbilityRow + k].Cells[1].Value), out v);
+                    if (parsed && v == oldAbility[k]) continue;
+                    if (!parsed || (k == 0 ? v < 1 || v > 200 : !GrowthStep.SupportsPa(v)))
+                    {
+                        ShowOperationFeedback(FeedbackKind.Failed, k == 0 ? "当前能力（CA）须为 1–200 的整数。" :
+                            "潜在能力（PA）须为 1–200 的整数，或 −100 至 −1 的动态值。");
+                        return;
+                    }
+                    ability[k] = v;
+                }
+            }
+
+            int wage;
+            uint expiry;
+            if (!TryPreparePlayerContract(out wage, out expiry)) return;
+
+            if (!positions.SequenceEqual(beforePositions))
+            {
+                var changes = Enumerable.Range(0, positions.Length).Where(k => positions[k] != beforePositions[k]).ToArray();
+                var detail = string.Join("、", changes.Select(k => Zh.Z(FmLayout.Positions[k]) + " " + beforePositions[k] + " → " + positions[k]));
+                var positionEdit = new EligibilityEdit { Address = loadedPlayer.Block, Before = beforePositions, After = positions,
+                    Label = loadedPlayer.Name + "：位置 " + detail };
+                string error;
+                if (!CommitPlayerEdits(fm, loadedPlayer, new[] { positionEdit }, "球员位置", out error))
+                {
+                    ShowOperationFeedback(FeedbackKind.Failed, error);
+                    return;
+                }
+                written += changes.Length;
+            }
             for (int k = 0; k < FmLayout.AttrCount; k++)
             {
                 int v;
@@ -4137,16 +4299,6 @@ CurrentDateRva = 0x56237C8
                         loadedPlayer.Name + ": " + FmLayout.Personality[k].Split((char)124)[0] + " " + loadedPersonality[k] + " -> " + v)) written++;
                 }
             }
-            for (int k = 0; k < FmLayout.PosCount; k++)
-            {
-                int v;
-                if (!int.TryParse(Convert.ToString(gridPos.Rows[k].Cells[1].Value), out v)) continue;
-                v = Math.Max(1, Math.Min(20, v));
-                if (v == loadedBlock[k]) continue;
-                if (current[k] != loadedBlock[k]) { skipped++; continue; }
-                if (WriteLogged(loadedPlayer.Block + (ulong)k, new[] { (byte)v },
-                    loadedPlayer.Name + "：位置 " + FmLayout.Positions[k] + " " + loadedBlock[k] + " -> " + v)) written++;
-            }
             for (int k = 0; k < loadedStatus.Length; k++)
             {
                 int pct;
@@ -4159,43 +4311,31 @@ CurrentDateRva = 0x56237C8
             }
             if (loadedContract != 0)
             {
-                int row = FmLayout.PosCount + loadedStatus.Length;
-                double r = Rate(), dollars;
-                string wageText = Convert.ToString(gridPos.Rows[row].Cells[1].Value);
-                if (wageText != Money(loadedWage * r * 52) && ParseMoney(wageText, out dollars))
+                if (wage != loadedWage)
                 {
-                    int perWeek = (int)Math.Max(0, Math.Min(int.MaxValue, Math.Round(dollars / r / 52)));
-                    if (perWeek != loadedWage)
-                    {
-                        var cur = fm.ReadI32(loadedContract + FmLayout.ContractWage);
-                        if (cur == loadedWage && WriteLogged(loadedContract + FmLayout.ContractWage, BitConverter.GetBytes(perWeek),
-                            loadedPlayer.Name + "：周薪 £" + loadedWage + "/wk -> £" + perWeek + "/wk")) written++;
-                        else skipped++;
-                    }
+                    var cur = fm.ReadI32(loadedContract + FmLayout.ContractWage);
+                    if (cur == loadedWage && WriteLogged(loadedContract + FmLayout.ContractWage, BitConverter.GetBytes(wage),
+                        loadedPlayer.Name + "：周薪 £" + loadedWage + "/wk -> £" + wage + "/wk")) written++;
+                    else skipped++;
                 }
-                DateTime until;
-                string dateText = Convert.ToString(gridPos.Rows[row + 1].Cells[1].Value);
-                if (dateText != FromPacked(loadedExpiry).ToString("yyyy-MM-dd") &&
-                    DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out until))
+                if (expiry != loadedExpiry)
                 {
-                    uint packed = ((uint)until.Year << 16) | (loadedExpiry & 0xFE00u) | (uint)until.DayOfYear;
                     var cur = fm.Read(loadedContract + FmLayout.ContractExpiry, 4);
-                    if (cur != null && BitConverter.ToUInt32(cur, 0) == loadedExpiry && WriteLogged(loadedContract + FmLayout.ContractExpiry, BitConverter.GetBytes(packed),
-                        loadedPlayer.Name + "：合同到期日 " + FromPacked(loadedExpiry).ToString("yyyy-MM-dd") + " -> " + dateText)) written++;
+                    if (cur != null && BitConverter.ToUInt32(cur, 0) == loadedExpiry && WriteLogged(loadedContract + FmLayout.ContractExpiry, BitConverter.GetBytes(expiry),
+                        loadedPlayer.Name + "：合同到期日 " + FromPacked(loadedExpiry).ToString("yyyy-MM-dd") + " -> " + FromPacked(expiry).ToString("yyyy-MM-dd"))) written++;
                     else skipped++;
                 }
             }
-            if (loadedCa >= 0)
+            if (ability != null)
             {
-                var names = new[] { "当前能力", "潜在能力" }; var old = new[] { loadedCa, loadedPa };
+                var names = new[] { "当前能力", "潜在能力" };
                 for (int k = 0; k < 2; k++)
                 {
-                    int v;
-                    if (!int.TryParse(Convert.ToString(gridPos.Rows[loadedAbilityRow + k].Cells[1].Value), out v)) continue;
-                    if (v == old[k] || v < -200 || v > 200 || v == 0) continue;
+                    int v = ability[k];
+                    if (v == oldAbility[k]) continue;
                     ulong a = loadedPlayer.Tail - FmLayout.AbilityBeforePerson + (ulong)(2 * k);
                     var cur = fm.Read(a, 2);
-                    if (cur != null && BitConverter.ToInt16(cur, 0) == old[k] && WriteLogged(a, BitConverter.GetBytes((short)v), loadedPlayer.Name + ": " + names[k] + " " + old[k] + " -> " + v)) written++;
+                    if (cur != null && BitConverter.ToInt16(cur, 0) == oldAbility[k] && WriteLogged(a, BitConverter.GetBytes((short)v), loadedPlayer.Name + ": " + names[k] + " " + oldAbility[k] + " -> " + v)) written++;
                     else skipped++;
                 }
             }

@@ -45,8 +45,8 @@ namespace Fm24Editor
                 FmDataArchive.ReadString(summary,ref cursor,1024);
                 FmDataArchive.ReadString(summary,ref cursor,1024);
                 if(cursor>summary.Length-8) throw FmDataArchive.Invalid();
-                DateTime date=Birthdays.Decode(BitConverter.ToUInt32(summary,cursor+4));
-                if(date>Birthdays.Decode(currentDay)) throw new InvalidDataException("所选存档的游戏日期晚于当前日期，请选择开档或早期存档。");
+                DateTime date=FmDate.Decode(BitConverter.ToUInt32(summary,cursor+4));
+                if(date>FmDate.Decode(currentDay)) throw new InvalidDataException("所选存档的游戏日期晚于当前日期，请选择开档或早期存档。");
                 var database=save.Read("game_db",0x7FEFFFFF);
                 var result=Locate(database,player,cancel);
                 result.GameDate=date; result.SourceName=Path.GetFileName(path);
