@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.39 (modified release, 2026-12-02)
 
 - Add a built-in Windows PC Game Pass profile for FM27 27.1.1+2511875. Match the exact engine version, 0x17624000 image size and 0x6AFF583B PE timestamp independently of the same-version Steam profile.
 - Connect the existing runtime checks for club funds, all five facilities, reputation, stadiums, sponsorship, condition, match sharpness, morale, injuries, fatigue, own-club and loan shirt numbers, staff transfers and league prizes. Corporate facilities use full finance +0x8AD and the five facilities retain the 95% complete-sample requirement. Next-season transfer budgets, season-ticket counts and average ticket prices stay read-only in the form and at submission for this Game Pass build.
