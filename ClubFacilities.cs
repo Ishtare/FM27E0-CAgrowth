@@ -17,6 +17,7 @@ namespace Fm24Editor
         public readonly ulong[] DataOffsets,FinanceOffsets;
         public readonly bool Mapped,VerifiedBuild,ProofFailed;
         public readonly NativeEngineLayout Native;
+        public bool VerifyPerField {get{return VerifiedBuild && Native!=NativeEngineLayout.GamePass2711;}}
         public FacilityLayout(Func<ulong,int,byte[]> read,string version,ulong module,ulong size,bool verified,bool mapped,
             ulong clubType,ulong financeType,ulong dataPointer,ulong financePointer,ulong[] data,ulong[] finance)
         {
@@ -164,13 +165,20 @@ namespace Fm24Editor
             }
         }
         public bool CanEnable(FacilityLayout layout)
-        {return layout.Mapped && !layout.ProofFailed && (layout.VerifiedBuild?Valid>0:Clubs>0 && Complete>=Clubs*0.95);}
+        {return layout.Mapped && !layout.ProofFailed && (layout.VerifyPerField?Valid>0:Clubs>0 && Complete>=Clubs*0.95);}
         public string BlockedReason(FacilityLayout layout)
-        {return !layout.Mapped?"当前配置未映射设施":layout.ProofFailed?"当前构建原生检查已变化":layout.VerifiedBuild?"没有任何通过归属及范围检查的设施项目":"未核实构建的整体设施检查未通过（仍使用 95% 门槛）";}
+        {
+            if(!layout.Mapped)return "当前配置未映射设施";
+            if(layout.ProofFailed)return "当前构建原生检查已变化";
+            if(layout.VerifyPerField)return "没有任何通过归属及范围检查的设施项目";
+            return (layout.VerifiedBuild?"当前构建":"未核实构建的")+"整体设施检查未通过（仍使用 95% 门槛）";
+        }
         public List<string> Report(FacilityLayout layout)
         {
             Func<int,string> n=value=>value.ToString("N0",CultureInfo.InvariantCulture);
-            var report=new List<string>{(CanEnable(layout)?"检查通过：":"检查失败：")+"设施："+(layout.VerifiedBuild?"已核实构建，按俱乐部及项目检查":"未核实构建，保留整体 95% 门槛")+
+            string rule=layout.VerifyPerField?"已核实构建，按俱乐部及项目检查":
+                (layout.VerifiedBuild?"当前构建":"未核实构建")+"，保留整体 95% 门槛";
+            var report=new List<string>{(CanEnable(layout)?"检查通过：":"检查失败：")+"设施："+rule+
                 "；可用 "+n(Valid)+"/"+n(Clubs*5)+" 项，五项完整通过 "+n(Complete)+"/"+n(Clubs)+" 家。"};
             for(int i=0;i<5;i++)report.Add("设施诊断："+FacilityLayout.Titles[i]+"：有效 "+n(counts[i,0])+"，原值0（含义未核实） "+n(counts[i,1])+"，越界 "+n(counts[i,2])+"，读取失败 "+n(counts[i,3])+
                 "，资料缺失 "+n(counts[i,4])+"，归属或变化检查失败 "+n(counts[i,5])+"，副本不一致 "+n(counts[i,6])+"，未映射 "+n(counts[i,7])+"。");

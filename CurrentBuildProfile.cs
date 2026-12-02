@@ -18,6 +18,11 @@ namespace Fm24Editor
         {var layout=NativeEngineLayout.For(version,size);if(layout==null)throw new ArgumentException("当前构建没有已核实的结构配置。");Active=layout;}
         public static bool Matches(FmProcess fm)
         {return fm!=null && fm.VerifiedCurrentBuild && object.ReferenceEquals(Active,NativeEngineLayout.For(fm.Version,fm.ImageSize));}
+        internal static bool IsGamePass2711(FmProcess fm)
+        {
+            // The restrictions also apply if verification fails and the scan uses the generic profile.
+            return fm!=null && NativeEngineLayout.For(fm.Version,fm.ImageSize)==NativeEngineLayout.GamePass2711;
+        }
 
         public static bool Supported(string version, ulong imageSize, Func<ulong,int,byte[]> read, ulong moduleBase)
         {

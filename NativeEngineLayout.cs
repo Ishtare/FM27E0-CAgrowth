@@ -70,7 +70,16 @@ namespace Fm24Editor
             new NativeEngineSignature(0x1644A03,0x66,0xC7,0x86,0x5C,0x02,0,0,0x10,0x27),
             new NativeEngineSignature(0x1480050,0x0F,0xB6,0x81,0xAD,0x08,0,0,0xC3));
 
-        static readonly NativeEngineLayout[] Layouts={Legacy,Update271,GamePass271,Steam2711};
+        // PE fingerprint and classes from Jackhamerp24's Game Pass profile, corroborated where mapped
+        // by FMLibreEditor's 0.9.2562.0 profile. Keep the checked Steam instruction anchors separate.
+        public static readonly NativeEngineLayout GamePass2711=new NativeEngineLayout("27.1.1+2511875",0x17624000,
+            new ulong[]{0x4A93638,0x4A93108,0x4C9D038,0x4C9CB08,0x4AF2318,0x4A45238,0x4895AB8,
+                0x4A5C628,0x4A6E7B8,0x4A6E2E8,0x4A61288,0x4B3E878,0x4B45F38,0x4A601A8,
+                0x4A60638,0x4A61F58,0x4A6A0C8,0x4B2BF88,0x4B2E1E8,0x4B28708,0x4A1A0C8},
+            0x53E8D80,0x4A24E28,0x539BD10,0x53EBBC0,0x4BF9670,0,0,
+            "Xbox PC / Game Pass",0x6AFF583B,0x8AD,0x53F8EA8,0x53F9A60,0x4876858,false);
+
+        static readonly NativeEngineLayout[] Layouts={Legacy,Update271,GamePass271,Steam2711,GamePass2711};
         public static NativeEngineLayout For(string version,ulong size)
         {return Layouts.FirstOrDefault(p=>p.Version==version && p.ImageSize==size);}
         public static bool KnownVersion(string version){return Layouts.Any(layout=>layout.Version==version);}

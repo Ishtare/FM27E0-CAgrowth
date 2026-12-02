@@ -179,13 +179,90 @@ namespace Fm24Editor
             }
         }
 
+        static void CheckGamePass2711(Action<bool,string> check)
+        {
+            var xbox=NativeEngineLayout.GamePass2711;
+            var steam=NativeEngineLayout.Steam2711;
+            var data=new Fixture(xbox);
+            var steamData=new Fixture(steam);
+            check(xbox.Version=="27.1.1+2511875" && xbox.ImageSize==0x17624000 && xbox.PeTimestamp==0x6AFF583B &&
+                xbox.Signatures.Length==0 && xbox.NonEuCheck==0,"Xbox 27.1.1 has its published PE fingerprint and no native instruction proof");
+            var headerReads=new List<ulong>();
+            check(CurrentBuildProfile.Supported(xbox.Version,xbox.ImageSize,(a,n)=>{headerReads.Add(a);return data.Read(a,n);},Fixture.Module) &&
+                headerReads.SequenceEqual(new[]{Fixture.Module,Fixture.Module+0x100}),"the Xbox profile verifies only the PE headers");
+            check(!CurrentBuildProfile.Supported(steam.Version,steam.ImageSize,data.Read,Fixture.Module) &&
+                !CurrentBuildProfile.Supported(xbox.Version,xbox.ImageSize,steamData.Read,Fixture.Module),
+                "the same version text cannot cause the Xbox and Steam fingerprints to cross");
+            data.Put(Fixture.Module+0x104,BitConverter.GetBytes((ushort)0x14C));
+            check(!CurrentBuildProfile.Supported(xbox.Version,xbox.ImageSize,data.Read,Fixture.Module),"Xbox PE verification rejects the wrong architecture");
+            data.Put(Fixture.Module+0x104,BitConverter.GetBytes((ushort)0x8664));
+            check(!CurrentBuildProfile.Supported(xbox.Version,xbox.ImageSize,(a,n)=>a==Fixture.Module+0x100?new byte[n-1]:data.Read(a,n),Fixture.Module),
+                "Xbox PE verification rejects an incomplete PE header");
+
+            CurrentBuildProfile.Apply(xbox);
+            check(FmProcess.PersonVtRva==0x4A93638 && FmProcess.PlayerCoachVtRva==0x4C9D038 &&
+                FmProcess.StaffVtRva==0x4AF2318 && FmProcess.ManagerVtRva==0x4A45238 &&
+                FmProcess.ContractVtRva==0x4895AB8 && FmProcess.LoanContractVtRva==0x4B28708,
+                "Xbox publishes independent scanner classes for all people and contracts");
+            check(FmProcess.ClubVtRva==0x4A5C628 && FmProcess.TeamVtRva==0x4A61288 && FmProcess.StadiumVtRva==0x4B45F38 &&
+                FmProcess.FinanceVtRva==0x4A6E7B8 && xbox.CompactFinance==0x4A6E2E8,"Xbox club and separate full/compact finance classes match the profile");
+            check(FmProcess.CompetitionVtRva==0x4A60638 && FmProcess.StageVtRva==0x4A60638 &&
+                FmProcess.CompRulesVtRva==0x4A61F58 && FmProcess.SeasonVtRva==0x4B2BF88 &&
+                FmProcess.SeasonStageVtRva==0x4B2E1E8,"Xbox competition, rules holder and season objects reach the existing prize scan");
+            check(FmLayout.StatusBeforePerson.SequenceEqual(new ulong[]{0x2C,0x30,0x1C}) &&
+                FmLayout.StatusSize.SequenceEqual(new[]{2,2,1}) && new[]{"status","injury","jaded"}.All(FmLayout.Groups.Contains),
+                "Xbox uses the verified-build status widths and maps the three player-status groups");
+            check(Enumerable.Range(0,3).Select(i=>StatusValues.Decode(
+                data.Read(data.Player.Tail-FmLayout.StatusBeforePerson[i],FmLayout.StatusSize[i]),i)).SequenceEqual(new[]{9999,8000,15}) &&
+                BitConverter.ToInt16(data.Read(data.Player.Tail-0x2E,2),0)==200 && FmLayout.JadedRested==0,
+                "Xbox status and fatigue samples decode the mapped fields and fatigue can be reset to zero");
+            data.Q(Fixture.Obj,Fixture.Module+0x4C9CB08);
+            const ulong coachPerson=Fixture.Person+0xF8;
+            data.Q(coachPerson,Fixture.Module+0x4C9D038);data.I(coachPerson+12,data.Player.Uid);
+            var coach=new Player{Person=coachPerson,Extra=0xF8,Uid=data.Player.Uid};
+            check(CurrentFieldSnapshot.Player(new EligibilityReader(data.Read),Fixture.Module,coach)==Fixture.Obj,
+                "Xbox player-coaches use both mapped subobject types");
+            data.Q(Fixture.Obj,Fixture.Module+xbox.Player);data.Q(Fixture.Person,Fixture.Module+xbox.Person);
+
+            const ulong parent=0xF1000,parentClub=0xF2000,holder=0xF3000,loan=0xF4000;
+            data.Q(parent,Fixture.Module+xbox.Team);data.Q(parent+0x30,parentClub);data.Q(parentClub,Fixture.Module+xbox.Club);
+            data.Q(Fixture.Contract+0x10,parent);data.Q(Fixture.Obj+0x338,holder);data.Q(holder,loan);
+            data.Q(loan,Fixture.Module+0x4B28708);data.Q(loan+8,Fixture.Person);data.Q(loan+0x10,Fixture.Team);
+            data.Put(loan+0x5D,new byte[]{23});
+            var shirt=CurrentShirtSnapshot.Capture(data.Read,Fixture.Module,data.Player);
+            check(shirt.Loan && shirt.Number==23 && shirt.Plan(25).Single().Address==loan+0x5D,
+                "Xbox shirt changes target the verified loan contract's number");
+            data.Q(loan,Fixture.Module+steam.Loan);
+            check(Reject(()=>CurrentShirtSnapshot.Capture(data.Read,Fixture.Module,data.Player)),
+                "the Xbox loan validator rejects the Steam loan type");
+
+            var facilities=new ClubFacilitySnapshot(data.Read,data.Facilities(),data.Club);
+            check(facilities.Layout.VerifiedBuild && !facilities.Layout.VerifyPerField &&
+                facilities.Layout.FinanceOffsets.SequenceEqual(new ulong[]{0,0,0,0,0x8AD}),
+                "Xbox proves its facility layout and retains the overall coverage requirement");
+            var coverage=new FacilityCoverage();
+            for(int i=0;i<19;i++)coverage.Add(facilities);
+            data.Put(Fixture.Finance+0x8AD,new byte[]{0});
+            data.Put(Fixture.Finance+0x8A9,new byte[]{15});
+            var partial=new ClubFacilitySnapshot(data.Read,data.Facilities(),data.Club);
+            check(partial.Fields[4].Status==FacilityStatus.Zero && partial.Fields.Take(4).All(f=>f.Editable),
+                "only the full-finance corporate offset is accepted for the fifth facility");
+            coverage.Add(partial);
+            check(coverage.Complete==19 && coverage.Clubs==20 && coverage.CanEnable(facilities.Layout),
+                "exactly 95 percent complete Xbox facility records unlock the group");
+            coverage.Add(partial);
+            check(!coverage.CanEnable(facilities.Layout) && coverage.BlockedReason(facilities.Layout).Contains("95%") &&
+                coverage.Report(facilities.Layout).First().StartsWith("检查失败："),"partial fields cannot bypass the Xbox 95 percent threshold");
+            check(coverage.CanEnable(steamData.Facilities()),"the same partial coverage still uses Steam's existing per-field rule");
+        }
+
         public static void Run(Action<bool,string> check)
         {
             var saved=Profile.Fields().ToDictionary(f=>f,f=>f.GetValue(null) is Array?((Array)f.GetValue(null)).Clone():f.GetValue(null));
             var previous=CurrentBuildProfile.Active;
             try
             {
-                foreach(var layout in new[]{NativeEngineLayout.Legacy,NativeEngineLayout.Update271,NativeEngineLayout.GamePass271,NativeEngineLayout.Steam2711})
+                foreach(var layout in new[]{NativeEngineLayout.Legacy,NativeEngineLayout.Update271,NativeEngineLayout.GamePass271,NativeEngineLayout.Steam2711,NativeEngineLayout.GamePass2711})
                 {
                     var data=new Fixture(layout);CurrentBuildProfile.Apply(layout);
                     check(CurrentBuildProfile.Supported(layout.Version,layout.ImageSize,data.Read,Fixture.Module),"exact engine proof selects "+layout.Version);
@@ -246,10 +323,10 @@ namespace Fm24Editor
                     check(facility.Fields[0].Editable && facility.Fields[4].Status==FacilityStatus.Zero,"new layout preserves per-field read-only facility handling");
                     var eligibility=PlayerEligibilitySnapshot.Capture(data.Read,Fixture.Module,data.Player);var nonEu=eligibility.Plan(data.Read,true,null,false);
                     check(eligibility.Italian && eligibility.ItalyNonEu && nonEu.Count==1 && nonEu[0].After[0]==0xA5,"same-season non-EU repair preserves other player flags");
-                    if(layout==NativeEngineLayout.Steam2711)
+                    if(layout==NativeEngineLayout.Steam2711 || layout==NativeEngineLayout.GamePass2711)
                         check(!layout.PlayerRegistrationEditing && Reject(()=>eligibility.Plan(data.Read,false,8,true)) &&
                             Reject(()=>eligibility.Plan(data.Read,false,0,true)),
-                            "Steam 27.1.1 exposes Italian flag edits while unverified individual registration edits are blocked");
+                            layout.Channel+" 27.1.1 exposes Italian flag edits while unverified individual registration edits are blocked");
                     using(var fm=new FmProcess{Version=layout.Version,ImageSize=layout.ImageSize,VerifiedCurrentBuild=true})
                     {
                         check(CurrentBuildProfile.Matches(fm) && RetirementSnapshot.VtableFor(fm)==layout.RetirementType,"player retirement is available for the selected verified build");
@@ -265,6 +342,8 @@ namespace Fm24Editor
                 using(var steam=new FmProcess{Version=NativeEngineLayout.Update271.Version,ImageSize=NativeEngineLayout.Update271.ImageSize,VerifiedCurrentBuild=true})
                     check(!CurrentBuildProfile.Matches(steam),"active Xbox and Steam layouts are distinct even when the version text agrees");
                 EligibilityTests.RunCountryCases(check);
+                EligibilityTests.RunSelectedBuildRules(check);
+                CheckGamePass2711(check);
                 EligibilityTests.RunSelectedBuildRules(check);
                 CurrentBuildProfile.Apply(NativeEngineLayout.Steam2711);
                 EligibilityTests.RunSelectedBuildRules(check);

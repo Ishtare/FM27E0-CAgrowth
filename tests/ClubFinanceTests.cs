@@ -41,6 +41,7 @@ namespace Fm24Editor
                 CheckClubFinanceOutcomes(first, check);
                 CheckClubFinanceFreezes(first, second, check);
                 CheckClubFinanceSelection(first, second, compact, check);
+                CheckGamePassClubFinance(recordBase, check);
             }
             finally
             {
@@ -48,6 +49,120 @@ namespace Fm24Editor
                 Safety.Off = priorSafety;
                 CurrentBuildProfile.Select(priorLayout.Version, priorLayout.ImageSize);
                 Marshal.FreeHGlobal(records);
+            }
+        }
+
+        void CheckGamePassClubFinance(ulong recordBase, Action<bool, string> check)
+        {
+            var previousFields = Profile.Fields().ToDictionary(field => field, field => field.GetValue(null));
+            string previousName = Profile.Name, previousMatch = Profile.Match, previousSource = Profile.Source;
+            var previousTested = Profile.Tested;
+            try
+            {
+                // Give the normal attach/profile path a small PE header in our own allocation.
+                var xbox = NativeEngineLayout.GamePass2711;
+                var image = new IntPtr((long)recordBase);
+                Marshal.WriteInt16(image, 0, 0x5A4D);
+                Marshal.WriteInt32(image, 0x3C, 0x200);
+                var pe = IntPtr.Add(image, 0x200);
+                Marshal.WriteInt32(pe, 0, 0x4550);
+                Marshal.WriteInt16(pe, 4, unchecked((short)0x8664));
+                Marshal.WriteInt32(pe, 8, 0x6AFF583B);
+                Marshal.WriteInt16(pe, 24, 0x20B);
+                Marshal.WriteInt32(pe, 80, 0x17624000);
+                fm.Base = recordBase;
+                fm.Version = "27.1.1+2511875";
+                fm.ImageSize = 0x17624000;
+                scannedSaveLoads = null;
+                Profile.Load(fm, AppDomain.CurrentDomain.BaseDirectory);
+                check(CurrentBuildProfile.Matches(fm) && CurrentBuildProfile.Active == xbox && Profile.Name.Contains("Game Pass"),
+                    "the normal profile loader applies the dedicated Xbox profile after its PE proof");
+                check(FmLayout.FinTransfer == 0x7C4 && FmLayout.FinTransferNext == 0x7CC &&
+                    FmLayout.JadedBeforePerson == 0x2E && StaffTransferPlanner.LayoutSupported,
+                    "the loaded profile uses the FM27 money and fatigue offsets and preserves the staff transfer layout");
+
+                var club = TestFinanceClub(recordBase + 0x6000, 704, "Game Pass Finance");
+                club.Data = recordBase + 0x7400;
+                Marshal.WriteInt64(new IntPtr((long)(club.Addr + FmLayout.ClubData)), (long)club.Data);
+                ulong countAddress = club.Data + FmLayout.DataSeasonTickets, priceAddress = club.Finance + FmLayout.FinTicketPrice;
+                Marshal.WriteInt32(new IntPtr((long)countAddress), 1200);
+                Marshal.WriteInt32(new IntPtr((long)priceAddress), BitConverter.ToInt32(BitConverter.GetBytes(25f), 0));
+                var validTicketBytes = CurrentTicketSnapshot.Capture(fm, club);
+                check(validTicketBytes.SeasonTickets == 1200 && validTicketBytes.Price == 25f,
+                    "the ticket restriction is tested against otherwise plausible data");
+                clubs = new List<Club> { club };
+                var report = new List<string>();
+                Safety.Off.Remove("tickets");
+                Safety.AssessTickets(report, fm, clubs);
+                check(!Safety.On("tickets") && Safety.Off["tickets"].Contains("票务字段尚未核实") &&
+                    report.Single().Contains("保持只读") && Safety.On("finance"),
+                    "the Xbox ticket gate records the layout restriction without disabling club money");
+                FilterClubs();
+                lstClubs.SelectedItem = club;
+                check(txtTransferNext.ReadOnly && !txtTransferNext.Enabled && txtTransferNext.Text == "暂不可读" &&
+                    !loadedFin[2].HasValue && txtTransfer.Enabled && !txtTransfer.ReadOnly && btnApplyClub.Enabled,
+                    "only the next-season budget field is greyed out in the money form");
+                check(!numSeasonTickets.Enabled && !txtTicketPrice.Enabled && txtTicketPrice.ReadOnly && loadedTickets == null,
+                    "the Xbox club form does not load or enable ticket editors");
+                txtCur.Text = "£";
+                txtRate.Text = "1";
+                LoadClub(club);
+
+                // Simulate stale controls and snapshots even if the last ticket check had enabled editing.
+                Safety.Off.Remove("tickets");
+                loadedTickets = validTicketBytes;
+                loadedSeasonTickets = validTicketBytes.SeasonTickets;
+                loadedTicketPrice = validTicketBytes.Price;
+                numSeasonTickets.Enabled = txtTicketPrice.Enabled = true;
+                numSeasonTickets.Value = 1500;
+                txtTicketPrice.Text = "29";
+                txtTransferNext.Enabled = true;
+                txtTransferNext.ReadOnly = false;
+                loadedFin[2] = 6000000;
+                txtTransferNext.Text = "8,000,000";
+                txtTransfer.Text = "7,000,000";
+                var reads = new HashSet<ulong>();
+                ApplyClub(_ => true, address => { reads.Add(address); return fm.ReadI32(address); });
+                check(TestFinanceValues(club).SequenceEqual(new int?[] { 10000000, 7000000, 6000000, 120000, 110000 }) &&
+                    !reads.Contains(club.Finance + FmLayout.FinTransferNext) && lblStatus.Text.Contains("下赛季转会预算字段尚未核实"),
+                    "the submission guard skips next-season money before reread or write and lets a valid budget change through");
+                check(fm.ReadI32(countAddress) == 1200 && fm.Read(priceAddress, 4).SequenceEqual(BitConverter.GetBytes(25f)),
+                    "the Xbox submission guard rejects even an enabled stale native ticket draft");
+
+                fm.VerifiedCurrentBuild = false;
+                loadedSeasonTickets = 1200;
+                loadedTicketPrice = 25f;
+                numSeasonTickets.Enabled = txtTicketPrice.Enabled = true;
+                numSeasonTickets.Value = 1600;
+                txtTicketPrice.Text = "31";
+                ApplyClub();
+                check(fm.ReadI32(countAddress) == 1200 && fm.Read(priceAddress, 4).SequenceEqual(BitConverter.GetBytes(25f)),
+                    "Xbox fallback cannot reach either legacy ticket write even with stale enabled controls");
+
+                var steam = NativeEngineLayout.Steam2711;
+                CurrentBuildProfile.Apply(steam);
+                fm.ImageSize = steam.ImageSize;
+                fm.VerifiedCurrentBuild = true;
+                Marshal.WriteInt64(new IntPtr((long)club.Addr), (long)(fm.Base + steam.Club));
+                Marshal.WriteInt64(new IntPtr((long)club.Finance), (long)(fm.Base + steam.Finance));
+                Safety.AssessTickets(new List<string>(), fm, clubs);
+                LoadClub(club);
+                check(Safety.On("tickets") && numSeasonTickets.Enabled && txtTicketPrice.Enabled && loadedTickets != null,
+                    "the same-version Steam profile still loads checked ticket records");
+                check(txtTransferNext.Enabled && !txtTransferNext.ReadOnly && txtTransferNext.Text == "6,000,000",
+                    "switching to the same-version Steam profile restores the existing next-season editor");
+                txtTransferNext.Text = "8,000,000";
+                ApplyClub();
+                check(fm.ReadI32(club.Finance + FmLayout.FinTransferNext) == 8000000,
+                    "the same-version Steam next-season budget still writes normally");
+            }
+            finally
+            {
+                foreach (var field in previousFields) field.Key.SetValue(null, field.Value);
+                Profile.Name = previousName;
+                Profile.Match = previousMatch;
+                Profile.Source = previousSource;
+                Profile.Tested = previousTested;
             }
         }
 

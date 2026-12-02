@@ -1517,6 +1517,25 @@ CurrentDateRva = 0x56237C8
                 "本次设施逐项检查："+coverage.Valid.ToString("N0",CultureInfo.InvariantCulture)+" 项有效，"+(coverage.Clubs*5-coverage.Valid).ToString("N0",CultureInfo.InvariantCulture)+" 项只读；以当前俱乐部逐项结果为准。":"";
         }
 
+        internal static void AssessTickets(List<string> rep, FmProcess fm, List<Club> fullClubs)
+        {
+            if (CurrentBuildProfile.IsGamePass2711(fm))
+            {
+                Need(rep, "tickets", "PC Game Pass 此构建的票务字段尚未核实，保持只读", false);
+                return;
+            }
+            // Season ticket holders 0–300,000 and an average ticket price of £0–2,000.
+            bool checkedTickets = ClubFinanceCalibration.CheckedTickets(fm);
+            Check(rep, "tickets", "季票数量和票价有效", fullClubs.Count(c =>
+            {
+                if(checkedTickets){try{CurrentTicketSnapshot.Capture(fm,c);return true;}catch{return false;}}
+                if (c.Data < 0x10000) return false;
+                int? stn = fm.ReadI32(c.Data + FmLayout.DataSeasonTickets); var f = fm.Read(c.Finance + FmLayout.FinTicketPrice, 4);
+                if (stn == null || f == null) return false; float p = BitConverter.ToSingle(f, 0);
+                return stn >= 0 && stn <= 300000 && p >= 0 && p <= 2000;
+            }), fullClubs.Count, 0.95);
+        }
+
         public static List<string> Run(FmProcess fm, ScanResult r)
         {
             Off = new Dictionary<string, string>();
@@ -1667,6 +1686,8 @@ CurrentDateRva = 0x56237C8
             // Keep field coverage measured on clubs that have editable full-finance records.
             var fullClubs=r.Clubs.Where(c=>c.HasFullFinance).ToList();
             Need(rep, "finance", fullClubs.Count.ToString("N0", CultureInfo.InvariantCulture) + " 家具备完整财务的俱乐部（至少需要 100 家）", fullClubs.Count >= 100);
+            if (CurrentBuildProfile.IsGamePass2711(fm))
+                rep.Add("下赛季转会预算只读：PC Game Pass 此构建的字段尚未核实。");
             int facN = 0, repN = 0, repOk = 0;
             var facilityLayout=FacilityLayout.From(fm);var facilityCoverage=new FacilityCoverage();
             foreach (var c in fullClubs.Where((x, i) => i % Math.Max(1, fullClubs.Count / 2000) == 0))
@@ -1747,16 +1768,7 @@ CurrentDateRva = 0x56237C8
                 }
                 Check(rep, "stadium", "一线队的球场及容量有效", sdOk, sdN, 0.95);
             }
-            // tickets: season ticket holders 0-300,000 and an average ticket price of £0-2,000
-            bool checkedTickets = ClubFinanceCalibration.CheckedTickets(fm);
-            Check(rep, "tickets", "季票数量和票价有效", fullClubs.Count(c =>
-            {
-                if(checkedTickets){try{CurrentTicketSnapshot.Capture(fm,c);return true;}catch{return false;}}
-                if (c.Data < 0x10000) return false;
-                int? stn = fm.ReadI32(c.Data + FmLayout.DataSeasonTickets); var f = fm.Read(c.Finance + FmLayout.FinTicketPrice, 4);
-                if (stn == null || f == null) return false; float p = BitConverter.ToSingle(f, 0);
-                return stn >= 0 && stn <= 300000 && p >= 0 && p <= 2000;
-            }), fullClubs.Count, 0.95);
+            AssessTickets(rep, fm, fullClubs);
             // sponsorship deals: plausible dates and 0 <= value per season <= total
             {
                 int dN = 0, dOk = 0;
@@ -4362,6 +4374,7 @@ CurrentDateRva = 0x56237C8
                 box.Clear();
                 box.ReadOnly=true;
             }
+            txtTransferNext.Enabled=!CurrentBuildProfile.IsGamePass2711(fm);
             txtTicketPrice.Enabled=false;
             txtClubName.Enabled=txtClubShort.Enabled=club!=null;
             txtClubName.Text=club==null?"":club.Name;
@@ -4398,7 +4411,9 @@ CurrentDateRva = 0x56237C8
                 ShowClubCatalogEntry(c,"俱乐部或财务资料已变化。请重新挂接读取。");
                 return;
             }
-            var vals = FinFields.Select(field => fm.ReadI32(c.Finance + field)).ToArray();
+            bool gamePass2711 = CurrentBuildProfile.IsGamePass2711(fm);
+            var vals = FinFields.Select(field => gamePass2711 && field == FmLayout.FinTransferNext
+                ? null : fm.ReadI32(c.Finance + field)).ToArray();
             if (vals.All(value => !value.HasValue))
             {
                 ShowClubCatalogEntry(c, "财务数值暂不可读，可重新加载此俱乐部。");
@@ -4425,11 +4440,12 @@ CurrentDateRva = 0x56237C8
             txtClubName.Enabled = loadedClubName != null; txtClubShort.Enabled = loadedClubShort != null;
             double r = Rate();
             loadedSeasonTickets = -1; loadedTicketPrice = -1;loadedTickets=null;
-            if(Safety.On("tickets") && ClubFinanceCalibration.CheckedTickets(fm))
+            bool ticketsEnabled = !gamePass2711 && Safety.On("tickets");
+            if(ticketsEnabled && ClubFinanceCalibration.CheckedTickets(fm))
             {
                 try{loadedTickets=CurrentTicketSnapshot.Capture(fm,c);loadedSeasonTickets=loadedTickets.SeasonTickets;loadedTicketPrice=loadedTickets.Price;}catch{}
             }
-            else if (Safety.On("tickets") && c.Data > 0x10000)
+            else if (ticketsEnabled && c.Data > 0x10000)
             {
                 loadedSeasonTickets = fm.ReadI32(c.Data + FmLayout.DataSeasonTickets) ?? -1;
                 var tp = fm.Read(c.Finance + FmLayout.FinTicketPrice, 4); loadedTicketPrice = tp == null ? -1 : BitConverter.ToSingle(tp, 0);
@@ -4437,7 +4453,9 @@ CurrentDateRva = 0x56237C8
             numSeasonTickets.Enabled = loadedSeasonTickets >= 0; numSeasonTickets.Value = Math.Max(0, Math.Min(300000, loadedSeasonTickets));
             txtTicketPrice.Enabled = loadedTickets!=null || loadedTicketPrice >= 0; txtTicketPrice.Text = loadedTicketPrice >= 0 ? (loadedTicketPrice * r).ToString("0.00", CultureInfo.InvariantCulture) : loadedTickets!=null ? "未设置" : "";
             txtTicketPrice.ReadOnly=!txtTicketPrice.Enabled;
+            if (gamePass2711) txtTicketPrice.Text = "只读（字段待核实）";
             string financeRestriction = FinanceReadOnlyReason();
+            txtTransferNext.Enabled = !gamePass2711;
             var inputs = ClubMoneyInputs();
             for (int index = 0; index < inputs.Length; index++)
             {
@@ -4583,6 +4601,11 @@ CurrentDateRva = 0x56237C8
             bool invalid = false;
             foreach (var edit in edits)
             {
+                if (CurrentBuildProfile.IsGamePass2711(fm) && edit.Address == club.Finance + FmLayout.FinTransferNext)
+                {
+                    edit.Result = "财务只读，当前 PC Game Pass 构建的下赛季转会预算字段尚未核实。";
+                    continue;
+                }
                 edit.Result = PrepareClubMoney(edit, rate, read);
                 if (edit.Result != null) invalid = true;
                 else if (edit.After == edit.Before.Value) edit.Result = ClubMoneySameValue;
@@ -4745,7 +4768,8 @@ CurrentDateRva = 0x56237C8
                     }
                 }
             }
-            if(loadedTickets!=null)
+            bool ticketsRestricted = CurrentBuildProfile.IsGamePass2711(attached);
+            if(!ticketsRestricted && loadedTickets!=null)
             {
                 try
                 {
@@ -4762,7 +4786,7 @@ CurrentDateRva = 0x56237C8
                 }
                 catch(Exception ex){LogLine("票价／季票未修改："+ex.Message);skipped++;}
             }
-            else if (numSeasonTickets.Enabled && (int)numSeasonTickets.Value != loadedSeasonTickets)
+            else if (!ticketsRestricted && numSeasonTickets.Enabled && (int)numSeasonTickets.Value != loadedSeasonTickets)
             {
                 int v = (int)numSeasonTickets.Value;
                 if (fm.ReadI32(loadedClub.Data + FmLayout.DataSeasonTickets) != loadedSeasonTickets) skipped++;
@@ -4770,7 +4794,7 @@ CurrentDateRva = 0x56237C8
                     loadedSeasonTickets.ToString("N0", CultureInfo.InvariantCulture) + " -> " + v.ToString("N0", CultureInfo.InvariantCulture))) written++;
             }
             double price;
-            if (loadedTickets==null && !fm.VerifiedCurrentBuild && txtTicketPrice.Enabled && txtTicketPrice.Text != (loadedTicketPrice * r).ToString("0.00", CultureInfo.InvariantCulture) && ParseMoney(txtTicketPrice.Text, out price))
+            if (!ticketsRestricted && loadedTickets==null && !fm.VerifiedCurrentBuild && txtTicketPrice.Enabled && txtTicketPrice.Text != (loadedTicketPrice * r).ToString("0.00", CultureInfo.InvariantCulture) && ParseMoney(txtTicketPrice.Text, out price))
             {
                 float pounds = (float)Math.Max(0, Math.Min(2000, price / r));
                 var cur = fm.Read(loadedClub.Finance + FmLayout.FinTicketPrice, 4);
