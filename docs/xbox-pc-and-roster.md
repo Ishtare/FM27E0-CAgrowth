@@ -1,6 +1,6 @@
 # Xbox PC 适配与本队名单刷新
 
-从 v1.1.21 起适用。Xbox 测试配置对应 Windows Xbox 应用或 PC Game Pass 安装、在本机运行的 FM27 27.1.0+2505117。
+Xbox PC 配置对应 Windows Xbox 应用或 PC Game Pass 安装、在本机运行的 FM27。现有 PC Game Pass 构建配置包括 27.1.0+2505117 和 27.1.1+2511875。
 
 ## 识别引擎
 
@@ -10,12 +10,16 @@ Steam 和 Xbox PC 会报告相同的引擎版本号。网友截图中，旧版�
 | --- | --- | --- | --- |
 | Xbox PC / Game Pass | 27.1.0+2505117 | 0x179AD000 | PE 时间戳 0x6AF5C8C6、内嵌构建标记及对象逐项检查 |
 | Steam | 27.1.0+2505117 | 0x18878000 | 五处原生代码锚点及对象逐项检查 |
+| Xbox PC / Game Pass | 27.1.1+2511875 | 0x17624000 | PE 时间戳 0x6AFF583B 及对象逐项检查 |
+| Steam | 27.1.1+2511875 | 0x1849A000 | PE 时间戳 0x6AFF57A2、五处原生代码锚点及对象逐项检查 |
 
 Xbox 测试配置使用经对应构建发布的球员、职员、球队、完整财务、日期、退役和赛事资料。退役副对象额外核对其本机类型信息与运行时归属，功能按检查结果启用。Steam 27.1 商业设施字段已通过安装文件核对。旧构建匹配方式见 [Steam 27.1 适配](engine-27.1.md)。
 
 Xbox 资料取自 Jackhamerp24 的 GPL-3.0 项目 Football-Manager-27-Editor，锁定公开提交 ac7ed73b9743e51c6d7ec61cfb85dcd85f4574bb。 [Game Pass 构建配置](https://github.com/Jackhamerp24/Football-Manager-27-Editor/blob/ac7ed73b9743e51c6d7ec61cfb85dcd85f4574bb/offsets/27.1.0%2B2505117-gamepass.json) · [Steam 构建配置](https://github.com/Jackhamerp24/Football-Manager-27-Editor/blob/ac7ed73b9743e51c6d7ec61cfb85dcd85f4574bb/offsets/27.1.0%2B2505117-steam.json) · [存档载入状态](https://github.com/Jackhamerp24/Football-Manager-27-Editor/blob/ac7ed73b9743e51c6d7ec61cfb85dcd85f4574bb/src/Fm27Editor.Core/Game/GameLoadState.cs) · [退役资料读取](https://github.com/Jackhamerp24/Football-Manager-27-Editor/blob/ac7ed73b9743e51c6d7ec61cfb85dcd85f4574bb/src/Fm27Editor.Core/Players/PlannedRetirements.cs)
 
-Xbox 实际运行结果仍待核实。使用相应 Windows 版的存档挂接后，底部“连接详情…”显示识别到的构建、球员／职员／俱乐部数量及可用功能。
+PC Game Pass 27.1.1+2511875 保留五项设施整体 95% 门槛，其中商业设施位于完整财务 +0x8AD。下赛季转会预算、季票和平均票价在该构建保持只读。该配置的公开依据见以下两份资料。 [Jackhamerp24 Game Pass 配置](https://github.com/Jackhamerp24/Football-Manager-27-Editor/blob/main/offsets/27.1.1%2B2511875-gamepass.json) · [FMLibreEditor Game Pass 0.9.2562.0](https://github.com/tozmoz/FMLibreEditor/blob/main/profiles/fm27/gamepass-0.9.2562.0.toml)
+
+PC Game Pass 已通过离线回归，维护者本机为 Steam，实际 PC Game Pass 运行结果仍待核实。请在编辑前备份存档。挂接后可在底部「连接详情…」复制识别到的构建、球员／职员／俱乐部数量及可用功能，随问题一并反馈。
 
 ## 刷新球队名单和球员资料
 

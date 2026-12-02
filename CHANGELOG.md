@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Add a built-in Windows PC Game Pass profile for FM27 27.1.1+2511875. Match the exact engine version, 0x17624000 image size and 0x6AFF583B PE timestamp independently of the same-version Steam profile.
+- Connect the existing runtime checks for club funds, all five facilities, reputation, stadiums, sponsorship, condition, match sharpness, morale, injuries, fatigue, own-club and loan shirt numbers, staff transfers and league prizes. Corporate facilities use full finance +0x8AD and the five facilities retain the 95% complete-sample requirement. Next-season transfer budgets, season-ticket counts and average ticket prices stay read-only in the form and at submission for this Game Pass build.
+- Base the Game Pass profile on published offsets and cover it with offline regression tests. Live Game Pass testing is pending because the maintainer has a Steam setup. Back up the save before editing and include Connection Details diagnostics when reporting Game Pass issues.
+- Validate all 15 position ratings together before writing. Keep at least one rating of 20 so the player remains discoverable after a scan. Switch natural positions in one submission and undo the change together.
+- Require CA 1–200 and PA 1–200 or the supported dynamic values −100 through −1. A readable negative legacy CA can be corrected from the player form when the ability checks pass.
+- Read the complete 0x100-byte Person header and verify the DOB field before rebuilding a player. Select striker (ST) as the default primary position and require a primary position of 20.
+- Use valid birthdays from 1901 through 2099 in details, the scan and the player form, including the actual leap-year day count. Validate converted weekly wages from £0 through £10,000,000 and contract expiry years from 1900 through 2200 before writing.
+- Pass 35,885 offline assertions, including 46 release-isolation checks. The maintainer passed the Steam spot checks for the player write fixes and the Game Pass adapter's Steam isolation.
+
 ## v1.1.38 (modified release, 2026-12-01)
 
 - Add Numeric weights alongside the default role tiers in one-click attribute optimization. Enter positive, zero, or negative weights. Redistribute starts explicitly weighted attributes at a shared floor of 1–10, defaulting to 6, and spends the budget on positive weights. Blank entries keep their original values, and Preserve starts from the existing attributes.
