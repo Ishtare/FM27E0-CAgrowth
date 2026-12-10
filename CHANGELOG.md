@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.40 (modified release, 2026-12-10)
 
 - Add a dedicated Steam profile for FM27 27.2.0+2531741. Match the exact engine version, 0x17FCC000 image size, 0x6B132166 PE timestamp and five native checks. Use the measured object types for the initial scan.
 - Restore condition, match sharpness, morale, injuries and fatigue through the existing safety checks. Verify the in-game date, save identity and player directory for this build. Keep the 95% complete-sample gate for club facilities and require agreement between the three copies of each editable competition rule.
