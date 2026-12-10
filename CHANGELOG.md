@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.41 (modified release, 2026-12-10)
 
 - Restore viewing, cancelling and postponing announced player retirement plans on Steam FM27 27.2.0+2531741. Restore the option to clear a leftover retirement flag after an earlier cancellation.
 - Locate plans in both retirement index pairs. Check the player's identity and the indexed records before editing, preserve the relevant list order, and validate the attachment, save and game date before applying changes.
