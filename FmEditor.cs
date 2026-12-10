@@ -2870,6 +2870,8 @@ CurrentDateRva = 0x56237C8
             r.Diagnostics.Add("引擎版本："+fm.Version+"；模块大小：0x"+fm.ImageSize.ToString("X")+"；配置："+Profile.Name);
             r.Diagnostics.Add(ScanDiagnostics.Connection(fm.Pid, fm.EngineModule, FmLayout.Calibrate != 0, Profile.Name, Profile.Source));
             r.Diagnostics.Add("结构适配："+(CurrentBuildProfile.Matches(fm)?CurrentBuildProfile.Active.Channel+" "+CurrentBuildProfile.Active.Version+"，构建校验通过":"各项功能按通用配置的检查结果决定"));
+            if(CurrentBuildProfile.Matches(fm) && CurrentBuildProfile.Active.RetirementType==0)
+                r.Diagnostics.Add("退役计划：当前构建的退役记录格式尚未通过校验，保持只读。");
             var personHits = new List<ulong>(); var clubHits = new List<ulong>(); var staffHits = new List<ulong>(); var cityHits = new List<ulong>();
             // staff: regular non-players and player-coaches (same attribute layout; e.g. a goalkeeping coach who is also registered as a player)
             var managerHits = new List<ulong>();

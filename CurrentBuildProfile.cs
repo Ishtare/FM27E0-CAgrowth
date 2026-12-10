@@ -53,6 +53,7 @@ namespace Fm24Editor
             FmLayout.StatusMax = new int[] { 10000, 10000, 20 };
             FmLayout.StatusSize = new int[] { 2, 2, 1 };
             FmLayout.MedicalBeforePerson = 0x190;
+            FmLayout.JadedBeforePerson = 0x2E;
             FmLayout.JadedRested = 0;
             FmLayout.Groups = FmLayout.Groups.Concat(new[] { "status", "injury", "jaded" }).Distinct().ToArray();
         }
@@ -77,6 +78,7 @@ namespace Fm24Editor
         public static ulong RetirementManager(Func<ulong,int,byte[]> read, ulong moduleBase,out int gap)
         {
             gap=0;
+            if(Active.RetirementRoot==0)return 0;
             try
             {
                 var reader = new EligibilityReader(read);

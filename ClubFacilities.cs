@@ -17,7 +17,8 @@ namespace Fm24Editor
         public readonly ulong[] DataOffsets,FinanceOffsets;
         public readonly bool Mapped,VerifiedBuild,ProofFailed;
         public readonly NativeEngineLayout Native;
-        public bool VerifyPerField {get{return VerifiedBuild && Native!=NativeEngineLayout.GamePass2711;}}
+        // Retain the existing overall sample gate when 27.2.0 switches from generic recovery to its own profile.
+        public bool VerifyPerField {get{return VerifiedBuild && Native!=NativeEngineLayout.GamePass2711 && Native!=NativeEngineLayout.Steam272;}}
         public FacilityLayout(Func<ulong,int,byte[]> read,string version,ulong module,ulong size,bool verified,bool mapped,
             ulong clubType,ulong financeType,ulong dataPointer,ulong financePointer,ulong[] data,ulong[] finance)
         {

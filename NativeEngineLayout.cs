@@ -79,7 +79,23 @@ namespace Fm24Editor
             0x53E8D80,0x4A24E28,0x539BD10,0x53EBBC0,0x4BF9670,0,0,
             "Xbox PC / Game Pass",0x6AFF583B,0x8AD,0x53F8EA8,0x53F9A60,0x4876858,false);
 
-        static readonly NativeEngineLayout[] Layouts={Legacy,Update271,GamePass271,Steam2711,GamePass2711};
+        // Steam 27.2.0 was measured in the loaded game_plugin.dll. Its engine data is
+        // separate from earlier Steam/Store builds, even though the player field layout is shared.
+        public static readonly NativeEngineLayout Steam272=new NativeEngineLayout("27.2.0+2531741",0x17FCC000,
+            new ulong[]{0x4EE5B68,0x4EE5638,0x5141D78,0x5141848,0x4F48EA8,0x4E7BFE8,0x4CB5E48,
+                0x4E96948,0x4EAEAF8,0x4EAE628,0x4E9D6B8,0x4FA2E78,0x4FAE128,0x4E9BE88,
+                0x4E9C308,0x4E9E578,0x4EA87B8,0x4F8AD88,0x4F8D4C8,0x4F84D08,0x4E4E208},
+            // Both retirement indexes were located, but the records failed the old format check.
+            0,0,0x5883560,0,0,0,0x16B94EB,
+            "Steam",0x6B132166,0x8AD,0x58D86C8,0x58C8870,0x4C95F48,false,
+            new NativeEngineSignature(0x16B94EB,0xF6,0x81,0x78,0x02,0,0,8),
+            new NativeEngineSignature(0x240C15,0x48,0x8D,0x0D,0x44,0x29,0x64,0x05,0x4C,0x89,0xE2,0xE8,0x9C,0x84,0x4F,0x01),
+            new NativeEngineSignature(0xC41745,0x48,0x89,0x35,0xD4,0xB0,0xC8,0x04),
+            // Reset routine writes match sharpness and signed fatigue before fitness.
+            new NativeEngineSignature(0x1688189,0xC7,0x86,0x58,0x02,0,0,0x10,0x27,0x06,0xFF,0x66,0xC7,0x86,0x5C,0x02,0,0,0x10,0x27),
+            new NativeEngineSignature(0x14B9FD0,0x0F,0xB6,0x81,0xAD,0x08,0,0,0xC3));
+
+        static readonly NativeEngineLayout[] Layouts={Legacy,Update271,GamePass271,Steam2711,GamePass2711,Steam272};
         public static NativeEngineLayout For(string version,ulong size)
         {return Layouts.FirstOrDefault(p=>p.Version==version && p.ImageSize==size);}
         public static bool KnownVersion(string version){return Layouts.Any(layout=>layout.Version==version);}
