@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Restore viewing, cancelling and postponing announced player retirement plans on Steam FM27 27.2.0+2531741. Restore the option to clear a leftover retirement flag after an earlier cancellation.
+- Locate plans in both retirement index pairs. Check the player's identity and the indexed records before editing, preserve the relevant list order, and validate the attachment, save and game date before applying changes.
+- Pass 36,002 offline assertions, including 46 release-isolation checks. The maintainer accepted the Steam retirement test build.
+
 ## v1.1.40 (modified release, 2026-12-10)
 
 - Add a dedicated Steam profile for FM27 27.2.0+2531741. Match the exact engine version, 0x17FCC000 image size, 0x6B132166 PE timestamp and five native checks. Use the measured object types for the initial scan.

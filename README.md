@@ -1,6 +1,8 @@
 # FM27E0 汉化改版 v1.1.40 完整版
 
-新版适配 Steam FM27 27.2.0+2531741。首次挂接直接读取球员、职员和俱乐部，体能、比赛状态、士气、伤病和疲劳度通过逐项检查后可编辑。赛事报名规则须通过三份数据一致性检查。该 Steam 构建的退役计划、个人国内及欧战登记保持只读。
+新版恢复 Steam FM27 27.2.0+2531741 的退役计划编辑。打开球员资料中的「退役计划…」，可查看日期、取消或推迟已经宣布但尚未生效的退役，也可修复旧版取消后残留的退役标记。
+
+Steam FM27 27.2.0+2531741 首次挂接直接读取球员、职员和俱乐部，体能、比赛状态、士气、伤病和疲劳度通过逐项检查后可编辑。赛事报名规则须通过三份数据一致性检查，个人国内及欧战登记仅供查看。
 
 v1.1.39 新增 Windows PC Game Pass 27.1.1+2511875 内置适配。该构建按独立 PE 指纹识别，挂接后以「连接详情…」的实际检查结果为准，下赛季转会预算、季票和平均票价保持只读。Game Pass 适配已通过离线验证，等待对应平台的实机反馈。
 
@@ -32,7 +34,7 @@ v1.1.29 修复俱乐部转会预算提交，并更新筛选结果、培养名单
 
 完整解压后运行程序，保留 third-party 文件夹。CA 成长支持跨俱乐部勾选和统一查看已选球员，内置姓名库支持中英文搜索。
 
-35,982 项离线断言通过。Steam 27.2.0+2531741 适配已通过实机验收。[使用说明](使用说明-1.1.40.md) · [变更记录](CHANGELOG.md)
+36,002 项离线断言通过。Steam 27.2.0+2531741 的退役计划修复已通过实机验收。[使用说明](使用说明-1.1.40.md) · [变更记录](CHANGELOG.md)
 
 分享 ZIP 内附使用说明、对应源码、许可证、来源声明与校验清单。维护者可通过发布脚本分别管理自用 EXE 和对外发布包。[发布与演练说明](https://github.com/Ishtare/FM27E0-CAgrowth/blob/main/docs/release-workflow.md)
 
@@ -63,6 +65,7 @@ A free, open-source live editor for **Football Manager 27**. Edit your players, 
 - Change height
 - Set current, home and world reputation
 - Change international caps and goals (senior and U21)
+- View, cancel or postpone an announced retirement plan on supported builds, including Steam 27.2.0+2531741.
 - Edit bonuses and release clauses: change amounts, add a release clause or remove one
 - Move a player to another club while its squad list has a free place (common during the season)
 - Release a player (he becomes a free agent)
@@ -123,7 +126,7 @@ A free, open-source live editor for **Football Manager 27**. Edit your players, 
 - Recognises which FM version is running and finds its way again after most game updates
 
 **Not in this version (yet)**
-- Steam 27.2.0+2531741 keeps retirement plans and individual domestic and continental registration read-only. Check Connection Details for editing availability on the attached build.
+- Direct editing of individual domestic and continental registration on Steam 27.2.0+2531741.
 - Cup prize money (round appearance money)
 
 ## How to use
