@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add a dedicated Steam profile for FM27 27.2.0+2531741. Match the exact engine version, 0x17FCC000 image size, 0x6B132166 PE timestamp and five native checks. Use the measured object types for the initial scan.
+- Restore condition, match sharpness, morale, injuries and fatigue through the existing safety checks. Verify the in-game date, save identity and player directory for this build. Keep the 95% complete-sample gate for club facilities and require agreement between the three copies of each editable competition rule.
+- Keep retirement plans read-only on this build because the records did not pass format validation. Individual domestic and continental registrations also remain read-only.
+- Pass 35,982 offline assertions, including 46 release-isolation checks. The loaded Steam save passed a read-only attachment check, and the maintainer accepted the Steam test build.
+
 ## v1.1.39 (modified release, 2026-12-02)
 
 - Add a built-in Windows PC Game Pass profile for FM27 27.1.1+2511875. Match the exact engine version, 0x17624000 image size and 0x6AFF583B PE timestamp independently of the same-version Steam profile.

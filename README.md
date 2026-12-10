@@ -1,6 +1,8 @@
 # FM27E0 汉化改版 v1.1.39 完整版
 
-新版新增 Windows PC Game Pass 27.1.1+2511875 内置适配。该构建按独立 PE 指纹识别，挂接后以「连接详情…」的实际检查结果为准，下赛季转会预算、季票和平均票价保持只读。维护者已完成 Steam 抽测，Game Pass 适配已通过离线验证，等待对应平台的实机反馈。
+新版适配 Steam FM27 27.2.0+2531741。首次挂接直接读取球员、职员和俱乐部，体能、比赛状态、士气、伤病和疲劳度通过逐项检查后可编辑。赛事报名规则须通过三份数据一致性检查。该 Steam 构建的退役计划、个人国内及欧战登记保持只读。
+
+v1.1.39 新增 Windows PC Game Pass 27.1.1+2511875 内置适配。该构建按独立 PE 指纹识别，挂接后以「连接详情…」的实际检查结果为准，下赛季转会预算、季票和平均票价保持只读。Game Pass 适配已通过离线验证，等待对应平台的实机反馈。
 
 球员资料现在会在写入前核对全部位置、CA／PA、生日与合同边界。位置改动须至少保留一项 20，可一次换主位置并整组撤销。历史负 CA 可在能力检查通过后改回正值。「新建球员」默认选择前锋并先读取完整人物头部。
 
@@ -30,7 +32,7 @@ v1.1.29 修复俱乐部转会预算提交，并更新筛选结果、培养名单
 
 完整解压后运行程序，保留 third-party 文件夹。CA 成长支持跨俱乐部勾选和统一查看已选球员，内置姓名库支持中英文搜索。
 
-35,885 项离线断言通过。球员写入校验已通过 Steam 实机抽测。[使用说明](使用说明-1.1.39.md) · [变更记录](CHANGELOG.md)
+35,982 项离线断言通过。Steam 27.2.0+2531741 适配已通过实机验收。[使用说明](使用说明-1.1.39.md) · [变更记录](CHANGELOG.md)
 
 分享 ZIP 内附使用说明、对应源码、许可证、来源声明与校验清单。维护者可通过发布脚本分别管理自用 EXE 和对外发布包。[发布与演练说明](https://github.com/Ishtare/FM27E0-CAgrowth/blob/main/docs/release-workflow.md)
 
@@ -121,7 +123,7 @@ A free, open-source live editor for **Football Manager 27**. Edit your players, 
 - Recognises which FM version is running and finds its way again after most game updates
 
 **Not in this version (yet)**
-- Verified Steam builds including 27.1.1+2511875 have separate guarded editors for injuries, condition, match sharpness, morale and fatigue. Check Connection details for the features available on each build.
+- Steam 27.2.0+2531741 keeps retirement plans and individual domestic and continental registration read-only. Check Connection Details for editing availability on the attached build.
 - Cup prize money (round appearance money)
 
 ## How to use
