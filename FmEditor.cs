@@ -2870,8 +2870,6 @@ CurrentDateRva = 0x56237C8
             r.Diagnostics.Add("引擎版本："+fm.Version+"；模块大小：0x"+fm.ImageSize.ToString("X")+"；配置："+Profile.Name);
             r.Diagnostics.Add(ScanDiagnostics.Connection(fm.Pid, fm.EngineModule, FmLayout.Calibrate != 0, Profile.Name, Profile.Source));
             r.Diagnostics.Add("结构适配："+(CurrentBuildProfile.Matches(fm)?CurrentBuildProfile.Active.Channel+" "+CurrentBuildProfile.Active.Version+"，构建校验通过":"各项功能按通用配置的检查结果决定"));
-            if(CurrentBuildProfile.Matches(fm) && CurrentBuildProfile.Active.RetirementType==0)
-                r.Diagnostics.Add("退役计划：当前构建的退役记录格式尚未通过校验，保持只读。");
             var personHits = new List<ulong>(); var clubHits = new List<ulong>(); var staffHits = new List<ulong>(); var cityHits = new List<ulong>();
             // staff: regular non-players and player-coaches (same attribute layout; e.g. a goalkeeping coach who is also registered as a player)
             var managerHits = new List<ulong>();
@@ -3034,6 +3032,8 @@ CurrentDateRva = 0x56237C8
                 if (clubNames.TryGetValue(kv.Value, out cn)) kv.Key.SetClub(cn);
             }
             r.RetirementManager = fm.VerifiedCurrentBuild ? CurrentBuildProfile.RetirementManager(fm.Read, fm.Base) : retirementManagers.Count == 1 ? retirementManagers[0] : 0;
+            if(fm.VerifiedCurrentBuild && r.RetirementManager==0)
+                r.Diagnostics.Add("退役计划：退役管理器未通过检查，保持只读。");
             r.Diagnostics.Add("球员扫描：类型命中 "+personHits.Count+"，属性检查排除 "+invalidBlocks+"，资料无法读取 "+unreadableHeads+"，姓名无法读取 "+unnamedPlayers+"，双重身份候选 "+coachHits.Count+"。球员类型位置：0x"+FmProcess.PersonVtRva.ToString("X"));
             int verifiedClubs=r.Clubs.Count;
             GenderFilter.Apply(fm, r);

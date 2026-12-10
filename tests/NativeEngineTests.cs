@@ -273,9 +273,7 @@ namespace Fm24Editor
             CurrentBuildProfile.Apply(layout);
             check(FmLayout.Groups.Contains("status") && FmLayout.Groups.Contains("injury") && FmLayout.Groups.Contains("jaded"),
                 "Steam 27.2.0 maps condition, injury and fatigue for the existing safety checks");
-            int retirementReads=0;
-            check(layout.RetirementType==0 && CurrentBuildProfile.RetirementManager((a,n)=>{retirementReads++;return data.Read(a,n);},Fixture.Module)==0 &&
-                retirementReads==0,"Steam 27.2.0 leaves retirement read-only when the record format is unverified");
+            CheckSteam272Retirement(check);
             var status=FmLayout.StatusBeforePerson.Select((offset,i)=>
                 StatusValues.Decode(data.Read(Fixture.Person-offset,FmLayout.StatusSize[i]),i)).ToArray();
             check(status.SequenceEqual(new[]{9999,8000,15}) && FmLayout.JadedBeforePerson==0x2E &&
@@ -307,6 +305,111 @@ namespace Fm24Editor
                 "Steam 27.2.0 requires 95 percent complete facility records and rejects an unset individual field");
             coverage.Add(incomplete);
             check(!coverage.CanEnable(facilities),"Steam 27.2.0 keeps the full facility group read-only below 95 percent");
+        }
+
+        static RetirementRecord RetirementEntry(ulong address,int personIndex,DateTime date,byte marker)
+        {
+            var raw=new byte[24];
+            BitConverter.GetBytes(personIndex).CopyTo(raw,0);
+            foreach(int offset in new[]{8,12,16})
+                BitConverter.GetBytes(((uint)date.Year<<16)|0x3600u|(uint)date.DayOfYear).CopyTo(raw,offset);
+            raw[20]=0x10;raw[22]=marker;
+            return new RetirementRecord{Address=address,PersonIndex=personIndex,Raw=raw};
+        }
+
+        static void PutRetirements(Fixture data,ulong dateHeader,ulong personHeader,ulong dates,ulong people,params RetirementRecord[] records)
+        {
+            ulong count=(ulong)records.Length;
+            data.Q(dateHeader,dates);data.Q(dateHeader+8,dates+8*count);data.Q(dateHeader+16,dates+8*(count+1));
+            data.Q(personHeader,people);data.Q(personHeader+8,people+16*count);data.Q(personHeader+16,people+16*(count+1));
+            for(int i=0;i<records.Length;i++)
+            {
+                data.Put(records[i].Address,records[i].Raw);
+                data.Q(dates+(ulong)i*8,records[i].Address);
+            }
+            var sorted=records.OrderBy(r=>r.PersonIndex).ToArray();
+            for(int i=0;i<sorted.Length;i++)
+            {
+                ulong row=people+(ulong)i*16;
+                data.I(row,sorted[i].PersonIndex);data.I(row+4,0);data.Q(row+8,sorted[i].Address);
+            }
+        }
+
+        static void CheckSteam272Retirement(Action<bool,string> check)
+        {
+            var layout=NativeEngineLayout.Steam272;
+            var data=new Fixture(layout);
+            int gap;
+            ulong manager=CurrentBuildProfile.RetirementManager(data.Read,Fixture.Module,out gap);
+            check(manager==Fixture.Retire && gap==24 && layout.RetirementHasSecondPair,
+                "Steam 27.2.0 activates the verified manager and both retirement index pairs");
+            var first=RetirementEntry(0x110000,42,new DateTime(2027,6,30),1);
+            var later=RetirementEntry(0x111000,52,new DateTime(2028,6,30),2);
+            var coachPlan=RetirementEntry(0x112000,88,new DateTime(2030,1,14),0);
+            var earlier=RetirementEntry(0x113000,72,new DateTime(2029,1,17),0);
+            const ulong dates=0x120000,people=0x121000,extraDates=0x122000,extraPeople=0x123000,coachPerson=0x140380;
+            var coach=new Player{Person=coachPerson,Extra=0xF8,Uid=234};
+            data.I(coachPerson+8,88);data.I(coachPerson+12,coach.Uid);data.Put(coachPerson+0x18,new byte[]{0xB5,0x80});
+            PutRetirements(data,manager+0x30,manager+0x90,dates,people,first,later);
+            PutRetirements(data,manager+0x18,manager+0x78,extraDates,extraPeople,coachPlan,earlier);
+
+            Func<Player,RetirementSnapshot> capture=p=>RetirementSnapshot.Capture(data.Read,manager,Fixture.Module+layout.RetirementType,p,gap,layout.RetirementHasSecondPair);
+            var standard=capture(data.Player);
+            var extra=capture(coach);
+            check(standard.Record.Address==first.Address && extra.Record.Address==coachPlan.Address && extra.Records[1].Date<extra.Record.Date,
+                "identity resolves the correct pair even when the second retirement list is unordered");
+            check(Reject(()=>RetirementSnapshot.Capture(data.Read,manager,Fixture.Module+layout.RetirementType,data.Player,gap)),
+                "older layouts still require their verified record marker");
+            check(Reject(()=>standard.Plan(first.Date,null)),"a retirement due today cannot be changed");
+            var today=new DateTime(2026,12,22);
+            var postponed=new DateTime(2031,2,28);
+            var original=data.Bytes.ToDictionary(kv=>kv.Key,kv=>kv.Value);
+
+            var edits=standard.Plan(today,postponed);
+            string error;
+            check(edits.Count==2 && edits.Any(e=>e.Address==dates) && RetirementBatch.Apply(data.Read,data.Write,edits,()=>true,out error) &&
+                capture(data.Player).Records[1].Address==first.Address,"postponing in the ordered pair repositions only the selected record");
+            var reverse=edits.AsEnumerable().Reverse().Select(e=>new RetirementWrite{Address=e.Address,Old=e.New,New=e.Old}).ToList();
+            check(RetirementBatch.Apply(data.Read,data.Write,reverse,()=>true,out error) && original.All(kv=>data.Bytes[kv.Key]==kv.Value),
+                "postponement in the ordered pair can be undone byte for byte");
+
+            edits=extra.Plan(today,postponed);
+            check(edits.Count==1 && edits[0].Address==coachPlan.Address+12 &&
+                RetirementBatch.Apply(data.Read,data.Write,edits,()=>true,out error) && capture(coach).Record.Date==postponed &&
+                data.Read(coachPlan.Address+16,8).SequenceEqual(coachPlan.Raw.Skip(16)) && data.Read(coachPerson+0x18,2).SequenceEqual(new byte[]{0xB5,0x80}),
+                "postponing in the unordered pair preserves its pointer order, record metadata and person flags");
+            reverse=edits.AsEnumerable().Reverse().Select(e=>new RetirementWrite{Address=e.Address,Old=e.New,New=e.Old}).ToList();
+            check(RetirementBatch.Apply(data.Read,data.Write,reverse,()=>true,out error) && original.All(kv=>data.Bytes[kv.Key]==kv.Value),
+                "postponement in the unordered pair restores the original data on undo");
+
+            foreach(var subject in new[]{data.Player,coach})
+            {
+                var snapshot=capture(subject);
+                bool second=subject==coach;
+                ulong dateEnd=manager+(second?0x20UL:0x38UL),personEnd=manager+(second?0x80UL:0x98UL);
+                var untouched=capture(second?data.Player:coach);
+                edits=snapshot.Plan(today,null);
+                check(edits.Any(e=>e.Address==dateEnd) && edits.Any(e=>e.Address==personEnd) &&
+                    RetirementBatch.Apply(data.Read,data.Write,edits,()=>true,out error),
+                    "cancelling trims both indexes of the selected retirement pair");
+                var cancelled=capture(subject);
+                check(cancelled.Record==null && !cancelled.HasAnnouncement && capture(second?data.Player:coach).Record.Address==untouched.Record.Address &&
+                    data.Read(coachPerson+0x19,1)[0]==0x80,
+                    "cancelling leaves the other retirement pair and unrelated person flags intact");
+                reverse=edits.AsEnumerable().Reverse().Select(e=>new RetirementWrite{Address=e.Address,Old=e.New,New=e.Old}).ToList();
+                check(RetirementBatch.Apply(data.Read,data.Write,reverse,()=>true,out error) && original.All(kv=>data.Bytes[kv.Key]==kv.Value),
+                    "cancelling in either retirement pair can be undone byte for byte");
+            }
+
+            data.Q(extraPeople+8,coachPlan.Address);
+            check(!standard.StillCurrent(data.Read) && Reject(()=>capture(data.Player)),
+                "a contradictory second index blocks editing and orphan repair even for a player in the first pair");
+            data.Q(extraPeople+8,earlier.Address);
+            data.I(later.Address,88);data.I(people+16,88);
+            check(Reject(()=>capture(coach)),"two records for one person are ambiguous and stay read-only");
+            data.I(later.Address,52);data.I(people+16,52);
+            data.Q(dates,later.Address);data.Q(dates+8,first.Address);
+            check(Reject(()=>capture(data.Player)),"bad date ordering is still rejected in the chronological retirement pair");
         }
 
         public static void Run(Action<bool,string> check)
@@ -353,7 +456,7 @@ namespace Fm24Editor
                     {
                         int gap;
                         check(CurrentBuildProfile.RetirementManager(data.Read,Fixture.Module,out gap)==Fixture.Retire,"retirement singleton uses its measured typed root");
-                        var retirement=RetirementSnapshot.Capture(data.Read,Fixture.Retire,Fixture.Module+layout.RetirementType,data.Player,gap);
+                        var retirement=RetirementSnapshot.Capture(data.Read,Fixture.Retire,Fixture.Module+layout.RetirementType,data.Player,gap,layout.RetirementHasSecondPair);
                         check(retirement.HasAnnouncement && retirement.StillCurrent(data.Read),"pending-announcement snapshot accepts the measured secondary type");
                         var repair=retirement.Plan(new DateTime(2026,8,22),null);check(repair.Count==1 && repair[0].New[0]==0xA4,"retirement residual repair clears only the announcement bit");
                         data.Q(Fixture.Retire+8,Fixture.Module+layout.RetirementType+(gap==16?24UL:16UL));

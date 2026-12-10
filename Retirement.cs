@@ -30,10 +30,80 @@ namespace Fm24Editor
     // Other executable builds stay read-only until their layout has been verified.
     class RetirementSnapshot
     {
+        sealed class IndexPair
+        {
+            public readonly ulong DateHeader, PersonHeader;
+            public readonly byte[] DateBounds, PersonBounds, Dates, People;
+            public readonly bool DateOrdered;
+            public readonly List<RetirementRecord> Records = new List<RetirementRecord>();
+            public readonly RetirementRecord Target;
+
+            public IndexPair(Func<ulong,int,byte[]> reader,ulong dateHeader,ulong personHeader,int personIndex,bool dateOrdered,bool legacyMarker)
+            {
+                DateHeader=dateHeader;PersonHeader=personHeader;DateOrdered=dateOrdered;
+                DateBounds=Header(reader,dateHeader,8);PersonBounds=Header(reader,personHeader,16);
+                int count=(int)((BitConverter.ToUInt64(DateBounds,8)-BitConverter.ToUInt64(DateBounds,0))/8);
+                if((BitConverter.ToUInt64(PersonBounds,8)-BitConverter.ToUInt64(PersonBounds,0))/16!=(ulong)count)
+                    throw new InvalidDataException("两份退役索引的数量不一致，请暂停游戏并重新扫描。");
+                if(Overlap(DateBounds,PersonBounds))throw new InvalidDataException("退役索引的存储区域重叠，保持只读。");
+                Dates=Read(reader,BitConverter.ToUInt64(DateBounds,0),count*8);
+                People=Read(reader,BitConverter.ToUInt64(PersonBounds,0),count*16);
+                var byAddress=new Dictionary<ulong,RetirementRecord>();DateTime previous=DateTime.MinValue;
+                for(int i=0;i<count;i++)
+                {
+                    ulong address=BitConverter.ToUInt64(Dates,i*8);
+                    if(address<0x10000 || (address&7)!=0 || byAddress.ContainsKey(address))
+                        throw new InvalidDataException("退役记录的地址无效或重复，保持只读。");
+                    var raw=Read(reader,address,24);
+                    var record=new RetirementRecord {Address=address,PersonIndex=BitConverter.ToInt32(raw,0),Raw=raw};
+                    DateTime date=record.Date;
+                    if(record.PersonIndex<0 || (legacyMarker && raw[22]!=5) || (DateOrdered && date<previous))
+                        throw new InvalidDataException("退役记录或日期排序未通过检查，当前保持只读。");
+                    Decode(BitConverter.ToUInt32(raw,8));Decode(BitConverter.ToUInt32(raw,16));
+                    previous=date;byAddress.Add(address,record);Records.Add(record);
+                }
+                var seen=new HashSet<ulong>();int last=-1;
+                for(int i=0;i<count;i++)
+                {
+                    int key=BitConverter.ToInt32(People,i*16);ulong address=BitConverter.ToUInt64(People,i*16+8);RetirementRecord record;
+                    if(key<=last || !byAddress.TryGetValue(address,out record) || record.PersonIndex!=key || !seen.Add(address))
+                        throw new InvalidDataException("球员退役索引未通过检查，当前保持只读。");
+                    last=key;if(key==personIndex)Target=record;
+                }
+            }
+
+            static bool Overlap(byte[] first,byte[] second)
+            {
+                ulong a=BitConverter.ToUInt64(first,0),aEnd=BitConverter.ToUInt64(first,16);
+                ulong b=BitConverter.ToUInt64(second,0),bEnd=BitConverter.ToUInt64(second,16);
+                return a<aEnd && b<bEnd && a<bEnd && b<aEnd;
+            }
+
+            public bool SharesStorage(IndexPair other)
+            {
+                return Overlap(DateBounds,other.DateBounds) || Overlap(DateBounds,other.PersonBounds) ||
+                    Overlap(PersonBounds,other.DateBounds) || Overlap(PersonBounds,other.PersonBounds);
+            }
+
+            public bool IndexesMatch(Func<ulong,int,byte[]> reader)
+            {
+                return Read(reader,DateHeader,24).SequenceEqual(DateBounds) &&
+                    Read(reader,PersonHeader,24).SequenceEqual(PersonBounds) &&
+                    Read(reader,BitConverter.ToUInt64(DateBounds,0),Dates.Length).SequenceEqual(Dates) &&
+                    Read(reader,BitConverter.ToUInt64(PersonBounds,0),People.Length).SequenceEqual(People);
+            }
+
+            public bool EntriesMatch(Func<ulong,int,byte[]> reader)
+            {
+                return IndexesMatch(reader) && Records.All(r=>Read(reader,r.Address,24).SequenceEqual(r.Raw));
+            }
+        }
+
+        IndexPair selected, other;
         public ulong Manager, Vtable, SecondaryVtable, Person;
-        public byte[] Identity, AnnouncementFlags, DatesHeader, PeopleHeader, Dates, People;
-        public RetirementRecord Record;
-        public List<RetirementRecord> Records = new List<RetirementRecord>();
+        public byte[] Identity, AnnouncementFlags;
+        public RetirementRecord Record { get { return selected.Target; } }
+        public IList<RetirementRecord> Records { get { return selected.Records; } }
         public bool HasAnnouncement { get { return (AnnouncementFlags[0]&1)!=0; } }
         public static ulong VtableFor(string version) { return version == "27.0.1+2494687" ? 0x4FCFA88UL : 0; }
         public static ulong VtableFor(FmProcess fm)
@@ -54,7 +124,7 @@ namespace Fm24Editor
             if((b<0x10000 && (b!=0 || e!=0 || c!=0)) || e<b || c<e || c-b>(ulong)stride*100000 || (e-b)%(ulong)stride!=0 || (c-b)%(ulong)stride!=0)throw new InvalidDataException("退役名单结构与已验证版本不符。");
             return h;
         }
-        public static RetirementSnapshot Capture(Func<ulong,int,byte[]> reader,ulong manager,ulong vtable,Player player,int secondaryGap=16)
+        public static RetirementSnapshot Capture(Func<ulong,int,byte[]> reader,ulong manager,ulong vtable,Player player,int secondaryGap=16,bool hasSecondPair=false)
         {
             if(secondaryGap!=16 && secondaryGap!=24)throw new InvalidDataException("退役管理器的副类型配置无效。");
             var s=new RetirementSnapshot {Manager=manager,Vtable=vtable,SecondaryVtable=vtable+(ulong)secondaryGap,Person=player.Person};
@@ -64,31 +134,21 @@ namespace Fm24Editor
             int index=BitConverter.ToInt32(s.Identity,0);
             if(index<0 || BitConverter.ToInt32(s.Identity,4)!=player.Uid)throw new InvalidDataException("球员身份已经变化，请重新扫描。");
             s.AnnouncementFlags=Read(reader,player.Person+0x18,1);
-            s.DatesHeader=Header(reader,manager+0x30,8);s.PeopleHeader=Header(reader,manager+0x90,16);
-            int count=(int)((BitConverter.ToUInt64(s.DatesHeader,8)-BitConverter.ToUInt64(s.DatesHeader,0))/8);
-            if((BitConverter.ToUInt64(s.PeopleHeader,8)-BitConverter.ToUInt64(s.PeopleHeader,0))/16!=(ulong)count)
-                throw new InvalidDataException("两份退役索引的数量不一致，请暂停游戏并重新扫描。");
-            s.Dates=Read(reader,BitConverter.ToUInt64(s.DatesHeader,0),count*8);
-            s.People=Read(reader,BitConverter.ToUInt64(s.PeopleHeader,0),count*16);
-            var byAddress=new Dictionary<ulong,RetirementRecord>();DateTime previous=DateTime.MinValue;
-            for(int i=0;i<count;i++)
+            var chronological=new IndexPair(reader,manager+0x30,manager+0x90,index,true,!hasSecondPair);
+            s.selected=chronological;
+            if(hasSecondPair)
             {
-                ulong address=BitConverter.ToUInt64(s.Dates,i*8);var raw=Read(reader,address,24);
-                var record=new RetirementRecord {Address=address,PersonIndex=BitConverter.ToInt32(raw,0),Raw=raw};
-                if(byAddress.ContainsKey(address) || record.PersonIndex<0 || raw[22]!=5 || record.Date<previous)
-                    throw new InvalidDataException("退役记录或日期排序未通过检查，当前保持只读。");
-                Decode(BitConverter.ToUInt32(raw,8));Decode(BitConverter.ToUInt32(raw,16));
-                previous=record.Date;byAddress.Add(address,record);s.Records.Add(record);
+                // Steam 27.2.0's native removal path uses both pairs. Only +0x30 is date-ordered;
+                // byte 22 is record metadata on this build, so match each entry by the two indexes.
+                var additional=new IndexPair(reader,manager+0x18,manager+0x78,index,false,false);
+                if(chronological.SharesStorage(additional))
+                    throw new InvalidDataException("两组退役索引指向重叠的存储区域，保持只读。");
+                if(chronological.Target!=null && additional.Target!=null)
+                    throw new InvalidDataException("这名球员在两组索引中均有退役计划，当前保持只读。");
+                s.selected=additional.Target!=null?additional:chronological;
+                s.other=s.selected==chronological?additional:chronological;
             }
-            var seen=new HashSet<ulong>();int last=-1;
-            for(int i=0;i<count;i++)
-            {
-                int key=BitConverter.ToInt32(s.People,i*16);ulong address=BitConverter.ToUInt64(s.People,i*16+8);RetirementRecord record;
-                if(key<=last || !byAddress.TryGetValue(address,out record) || record.PersonIndex!=key || !seen.Add(address))
-                    throw new InvalidDataException("球员退役索引未通过检查，当前保持只读。");
-                last=key;if(key==index)s.Record=record;
-            }
-            if(!Read(reader,manager+0x30,24).SequenceEqual(s.DatesHeader) || !Read(reader,manager+0x90,24).SequenceEqual(s.PeopleHeader))
+            if(!s.selected.IndexesMatch(reader) || (s.other!=null && !s.other.IndexesMatch(reader)))
                 throw new InvalidDataException("游戏正在更新退役名单，请暂停游戏后重试。");
             return s;
         }
@@ -98,9 +158,7 @@ namespace Fm24Editor
             {
                 return reader(Manager,8).SequenceEqual(BitConverter.GetBytes(Vtable)) && reader(Manager+8,8).SequenceEqual(BitConverter.GetBytes(SecondaryVtable)) &&
                     reader(Person+8,8).SequenceEqual(Identity) && reader(Person+0x18,1).SequenceEqual(AnnouncementFlags) &&
-                    reader(Manager+0x30,24).SequenceEqual(DatesHeader) && reader(Manager+0x90,24).SequenceEqual(PeopleHeader) &&
-                    reader(BitConverter.ToUInt64(DatesHeader,0),Dates.Length).SequenceEqual(Dates) &&
-                    reader(BitConverter.ToUInt64(PeopleHeader,0),People.Length).SequenceEqual(People) && Records.All(r=>reader(r.Address,24).SequenceEqual(r.Raw));
+                    selected.EntriesMatch(reader) && (other==null || other.EntriesMatch(reader));
             }
             catch { return false; }
         }
@@ -110,28 +168,32 @@ namespace Fm24Editor
             if(Record!=null && Record.Date.Date<=today.Date)throw new InvalidOperationException("只能修改已宣布、尚未生效的退役计划。");
             var writes=new List<RetirementWrite>();
             Action<ulong,byte[],byte[],string> add=(a,o,n,w)=>{if(!o.SequenceEqual(n))writes.Add(new RetirementWrite {Address=a,Old=o,New=n,What=w});};
-            ulong dateBegin=BitConverter.ToUInt64(DatesHeader,0), peopleBegin=BitConverter.ToUInt64(PeopleHeader,0);
+            var originalDates=selected.Dates;var originalPeople=selected.People;
+            ulong dateBegin=BitConverter.ToUInt64(selected.DateBounds,0), peopleBegin=BitConverter.ToUInt64(selected.PersonBounds,0);
             if(postponeTo.HasValue)
             {
                 DateTime date=postponeTo.Value.Date;
                 if(date<=Record.Date || date<=today.Date || date.Year>2200)throw new ArgumentException("新的退役日期必须晚于原计划退役日期，且不超过 2200 年。");
                 uint old=BitConverter.ToUInt32(Record.Raw,12), packed=((uint)date.Year<<16)|(old&0xFE00u)|(uint)date.DayOfYear;
                 add(Record.Address+12,BitConverter.GetBytes(old),BitConverter.GetBytes(packed),"计划退役日期 "+Record.Date.ToString("yyyy-MM-dd")+" → "+date.ToString("yyyy-MM-dd"));
-                var sorted=Records.OrderBy(r=>r.Address==Record.Address?date:r.Date).ToList();var bytes=new byte[Dates.Length];
-                for(int i=0;i<sorted.Count;i++)BitConverter.GetBytes(sorted[i].Address).CopyTo(bytes,i*8);
-                add(dateBegin,Dates,bytes,"退役日期索引重新排序");
+                if(selected.DateOrdered)
+                {
+                    var sorted=Records.OrderBy(r=>r.Address==Record.Address?date:r.Date).ToList();var bytes=new byte[originalDates.Length];
+                    for(int i=0;i<sorted.Count;i++)BitConverter.GetBytes(sorted[i].Address).CopyTo(bytes,i*8);
+                    add(dateBegin,originalDates,bytes,"退役日期索引重新排序");
+                }
             }
             else if(Record!=null)
             {
-                var dates=(byte[])Dates.Clone();int at=Records.FindIndex(r=>r.Address==Record.Address);
-                Buffer.BlockCopy(Dates,(at+1)*8,dates,at*8,Dates.Length-(at+1)*8);
-                var people=(byte[])People.Clone();int row=-1;for(int i=0;i<People.Length;i+=16)if(BitConverter.ToUInt64(People,i+8)==Record.Address)row=i;
+                var dates=(byte[])originalDates.Clone();int at=selected.Records.FindIndex(r=>r.Address==Record.Address);
+                Buffer.BlockCopy(originalDates,(at+1)*8,dates,at*8,originalDates.Length-(at+1)*8);
+                var people=(byte[])originalPeople.Clone();int row=-1;for(int i=0;i<originalPeople.Length;i+=16)if(BitConverter.ToUInt64(originalPeople,i+8)==Record.Address)row=i;
                 if(row<0)throw new InvalidDataException("找不到对应的球员退役记录。");
-                Buffer.BlockCopy(People,row+16,people,row,People.Length-row-16);
-                add(dateBegin,Dates,dates,"移除退役日期索引中的球员");
-                add(peopleBegin,People,people,"移除球员退役索引中的球员");
-                add(Manager+0x38,DatesHeader.Skip(8).Take(8).ToArray(),BitConverter.GetBytes(BitConverter.ToUInt64(DatesHeader,8)-8),"更新计划退役名单数量");
-                add(Manager+0x98,PeopleHeader.Skip(8).Take(8).ToArray(),BitConverter.GetBytes(BitConverter.ToUInt64(PeopleHeader,8)-16),"更新球员退役索引数量");
+                Buffer.BlockCopy(originalPeople,row+16,people,row,originalPeople.Length-row-16);
+                add(dateBegin,originalDates,dates,"移除退役日期索引中的球员");
+                add(peopleBegin,originalPeople,people,"移除球员退役索引中的球员");
+                add(selected.DateHeader+8,selected.DateBounds.Skip(8).Take(8).ToArray(),BitConverter.GetBytes(BitConverter.ToUInt64(selected.DateBounds,8)-8),"更新计划退役名单数量");
+                add(selected.PersonHeader+8,selected.PersonBounds.Skip(8).Take(8).ToArray(),BitConverter.GetBytes(BitConverter.ToUInt64(selected.PersonBounds,8)-16),"更新球员退役索引数量");
             }
             if(!postponeTo.HasValue && HasAnnouncement)
                 add(Person+0x18,AnnouncementFlags,new[]{(byte)(AnnouncementFlags[0]&0xFE)},"清除已宣布退役标记");
@@ -174,10 +236,17 @@ namespace Fm24Editor
         Button btnRetirement = new Button {Text="退役计划…",AutoSize=true};
         RetirementSnapshot ReadRetirementSnapshot(Player player,ulong vtable)
         {
-            int gap=16;
-            if(CurrentBuildProfile.Matches(fm) && CurrentBuildProfile.RetirementManager(fm.Read,fm.Base,out gap)!=retirementManager)
-                throw new InvalidOperationException("退役数据所属存档已变化，请重新挂接并扫描。");
-            return RetirementSnapshot.Capture(fm.Read,retirementManager,fm.Base+vtable,player,gap);
+            int gap=16;bool hasSecondPair=false;
+            if(CurrentBuildProfile.Matches(fm))
+            {
+                var layout=CurrentBuildProfile.Active;
+                if((layout.GameUiRoot!=0 && (!scannedSaveLoads.HasValue || SaveLoadCount(fm)!=scannedSaveLoads)) ||
+                    CurrentBuildProfile.RetirementManager(fm.Read,fm.Base,out gap)!=retirementManager)
+                    throw new InvalidOperationException("退役数据所属存档已变化，请重新挂接并扫描。");
+                CurrentFieldSnapshot.Player(new EligibilityReader(fm.Read),fm.Base,player);
+                hasSecondPair=layout.RetirementHasSecondPair;
+            }
+            return RetirementSnapshot.Capture(fm.Read,retirementManager,fm.Base+vtable,player,gap,hasSecondPair);
         }
         string RetirementStatus(Player player)
         {
@@ -192,9 +261,11 @@ namespace Fm24Editor
         }
         void OpenRetirementDialog()
         {
-            var player=loadedPlayer;if(player==null || fm==null)return;
+            var player=loadedPlayer;var attached=fm;if(player==null || attached==null)return;
             try
             {
+                VerifyRosterConnection();
+                long session=attachmentSession;ulong? save=scannedSaveLoads;
                 ulong rva=RetirementSnapshot.VtableFor(fm);
                 if(rva==0)throw new InvalidOperationException("当前构建的退役结构未通过检查。请在连接详情核对版本和适配结果。");
                 if(retirementManager==0)throw new InvalidOperationException("尚未读取到有效的退役管理器，请重新挂接并扫描；本次保持只读。");
@@ -230,15 +301,21 @@ namespace Fm24Editor
                     string action=delay?"将退役日期推迟至 "+date.Value.ToString("yyyy-MM-dd"):(repair?"修复残留退役状态":"取消已宣布的退役计划");
                     if(MessageBox.Show(dialog,player.DisplayName+"："+action+"？","退役计划",MessageBoxButtons.YesNo,
                         MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                    if(!snapshot.StillCurrent(fm.Read)) {MessageBox.Show("退役数据已被游戏更新，请关闭窗口重新打开。","退役计划");return;}
-                    var plan=snapshot.Plan(today,delay?(DateTime?)date.Value:null);var attached=fm;
                     Func<bool> identity=()=>
                     {
-                        try { return fm==attached && !Safety.Off.ContainsKey("core") && CurrentGameDay()==today && (!attached.VerifiedCurrentBuild || CurrentBuildProfile.RetirementManager(attached.Read,attached.Base)==snapshot.Manager) && attached.ReadPtr(snapshot.Manager)==snapshot.Vtable && attached.Read(snapshot.Person+8,8).SequenceEqual(snapshot.Identity); }
+                        try
+                        {
+                            return fm==attached && session==attachmentSession && Safety.On("core") &&
+                                (!save.HasValue || SaveLoadCount(attached)==save) && CurrentGameDay()==today &&
+                                (!attached.VerifiedCurrentBuild || CurrentBuildProfile.RetirementManager(attached.Read,attached.Base)==snapshot.Manager) &&
+                                attached.ReadPtr(snapshot.Manager)==snapshot.Vtable && attached.Read(snapshot.Person+8,8).SequenceEqual(snapshot.Identity);
+                        }
                         catch {return false;}
                     };
+                    if(!identity() || !snapshot.StillCurrent(attached.Read)) {MessageBox.Show("退役数据已被游戏更新，请关闭窗口重新打开。","退役计划");return;}
+                    var plan=snapshot.Plan(today,delay?(DateTime?)date.Value:null);
                     string error;
-                    if(!RetirementBatch.Apply(fm.Read,fm.Write,plan,identity,out error)) {LogLine("退役修改失败："+error);MessageBox.Show(error,"退役计划");return;}
+                    if(!RetirementBatch.Apply(attached.Read,attached.Write,plan,identity,out error)) {LogLine("退役修改失败："+error);MessageBox.Show(error,"退役计划");return;}
                     int group=++lastGroup;
                     foreach(var w in plan)
                     {

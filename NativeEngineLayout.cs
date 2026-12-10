@@ -23,6 +23,7 @@ namespace Fm24Editor
         public readonly uint PeTimestamp;
         public readonly ulong CorporateFacility, PlayerDirectory, GameUiRoot, GameUiType;
         public readonly bool PlayerRegistrationEditing;
+        public bool RetirementHasSecondPair { get; private set; }
         NativeEngineLayout(string version,ulong size,ulong[] types,ulong dateRoot,ulong dateType,ulong directDate,ulong retirementRoot,ulong retirementType,ulong retirementSecondary,ulong nonEu,params NativeEngineSignature[] signatures)
             : this(version,size,types,dateRoot,dateType,directDate,retirementRoot,retirementType,retirementSecondary,nonEu,"Steam",0,0x8A9,0x5820810,0,0,true,signatures)
         {
@@ -85,15 +86,15 @@ namespace Fm24Editor
             new ulong[]{0x4EE5B68,0x4EE5638,0x5141D78,0x5141848,0x4F48EA8,0x4E7BFE8,0x4CB5E48,
                 0x4E96948,0x4EAEAF8,0x4EAE628,0x4E9D6B8,0x4FA2E78,0x4FAE128,0x4E9BE88,
                 0x4E9C308,0x4E9E578,0x4EA87B8,0x4F8AD88,0x4F8D4C8,0x4F84D08,0x4E4E208},
-            // Both retirement indexes were located, but the records failed the old format check.
-            0,0,0x5883560,0,0,0,0x16B94EB,
+            0,0,0x5883560,0x58CC820,0x5092560,0x5092578,0x16B94EB,
             "Steam",0x6B132166,0x8AD,0x58D86C8,0x58C8870,0x4C95F48,false,
             new NativeEngineSignature(0x16B94EB,0xF6,0x81,0x78,0x02,0,0,8),
             new NativeEngineSignature(0x240C15,0x48,0x8D,0x0D,0x44,0x29,0x64,0x05,0x4C,0x89,0xE2,0xE8,0x9C,0x84,0x4F,0x01),
             new NativeEngineSignature(0xC41745,0x48,0x89,0x35,0xD4,0xB0,0xC8,0x04),
             // Reset routine writes match sharpness and signed fatigue before fitness.
             new NativeEngineSignature(0x1688189,0xC7,0x86,0x58,0x02,0,0,0x10,0x27,0x06,0xFF,0x66,0xC7,0x86,0x5C,0x02,0,0,0x10,0x27),
-            new NativeEngineSignature(0x14B9FD0,0x0F,0xB6,0x81,0xAD,0x08,0,0,0xC3));
+            new NativeEngineSignature(0x14B9FD0,0x0F,0xB6,0x81,0xAD,0x08,0,0,0xC3))
+            { RetirementHasSecondPair = true };
 
         static readonly NativeEngineLayout[] Layouts={Legacy,Update271,GamePass271,Steam2711,GamePass2711,Steam272};
         public static NativeEngineLayout For(string version,ulong size)
