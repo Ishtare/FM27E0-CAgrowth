@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Search the full player, staff, club and prize directories and display 200 matches per page. Remove the old 500-result cutoff in player and staff profiles. Use Ctrl+F to focus search, Esc to clear the current input and Enter to move into the results.
+- Combine attribute name and category filters without losing pending edits. Reset player or staff finder criteria in one click and search staff names or UIDs independently of their club.
+- Load player profiles once when opening them from a finder, squad or development list. Refresh just the affected row for a single growth checkbox change. Keep checked clubs across pages and search terms.
+- Add grouped navigation, a connection indicator and an expandable feedback panel with a copy action. Improve narrow window and large font layouts. Clear stale views before reconnecting while retaining saved development plans and change history.
+- Pass 36,170 offline assertions, including 46 release-isolation checks. The maintainer accepted the workspace update in game. Game compatibility, write checks, CA growth and attribute costs remain unchanged.
+
 ## v1.1.41 (modified release, 2026-12-10)
 
 - Restore viewing, cancelling and postponing announced player retirement plans on Steam FM27 27.2.0+2531741. Restore the option to clear a leftover retirement flag after an earlier cancellation.
