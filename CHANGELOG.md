@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.42 (modified release, 2026-12-13)
 
 - Search the full player, staff, club and prize directories and display 200 matches per page. Remove the old 500-result cutoff in player and staff profiles. Use Ctrl+F to focus search, Esc to clear the current input and Enter to move into the results.
 - Combine attribute name and category filters without losing pending edits. Reset player or staff finder criteria in one click and search staff names or UIDs independently of their club.
