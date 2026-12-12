@@ -153,7 +153,7 @@ namespace Fm24Editor
                         var candidates = query.Length == 0
                             ? loadedPlayer == null ? new Player[0] : new[] { loadedPlayer }
                             : PlayerNames.CanSearchPlayer(query)
-                                ? players.Where(p => p.Matches(query)).OrderBy(p => p.MatchRank(query)).ThenBy(p => p.Name).Take(200).ToArray()
+                                ? RankedPlayers(query).Take(200).ToArray()
                                 : new Player[0];
                         playerChoice.Items.AddRange(candidates);
                         if (before != null && playerChoice.Items.Contains(before)) playerChoice.SelectedItem = before;

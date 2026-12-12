@@ -13,9 +13,33 @@ namespace Fm24Editor
         internal Func<bool> ToggleCurrentResultCheck { get; set; }
         internal bool UpdatingRows { get; private set; }
         internal event EventHandler RowsUpdated;
+        string emptyMessage;
+        bool filteredOut;
+
+        internal void SetEmptyMessage(string message, bool noVisibleRows = false)
+        {
+            AccessibleDescription = RowCount == 0 || noVisibleRows ? message : null;
+            if (emptyMessage == message && filteredOut == noVisibleRows) return;
+            emptyMessage = message;
+            filteredOut = noVisibleRows;
+            Invalidate();
+        }
+
+        protected override void OnRowsAdded(DataGridViewRowsAddedEventArgs e)
+        {
+            if (emptyMessage != null && !filteredOut) AccessibleDescription = null;
+            base.OnRowsAdded(e);
+        }
+
+        protected override void OnRowsRemoved(DataGridViewRowsRemovedEventArgs e)
+        {
+            if (RowCount == 0) AccessibleDescription = emptyMessage;
+            base.OnRowsRemoved(e);
+        }
 
         public WorkspaceGrid()
         {
+            DoubleBuffered = true;
             BorderStyle=BorderStyle.FixedSingle;
             AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
         }
@@ -23,6 +47,15 @@ namespace Fm24Editor
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            if ((RowCount == 0 || filteredOut) && !string.IsNullOrEmpty(emptyMessage))
+            {
+                int top = ColumnHeadersVisible ? ColumnHeadersHeight : 0;
+                var area = new Rectangle(12, top + 8, ClientSize.Width - 24, ClientSize.Height - top - 16);
+                if (area.Width > 0 && area.Height >= Font.Height)
+                    TextRenderer.DrawText(e.Graphics, emptyMessage, Font, area, MainForm.UiMuted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            }
             if(BorderStyle==BorderStyle.FixedSingle)
                 ControlPaint.DrawBorder(e.Graphics,ClientRectangle,SystemInformation.HighContrast?SystemColors.WindowFrame:FrameColor,
                     ButtonBorderStyle.Solid);
@@ -43,7 +76,6 @@ namespace Fm24Editor
         internal void UpdateRows(Action update)
         {
             if (UpdatingRows) { update(); return; }
-            DoubleBuffered = true;
             UpdatingRows = true;
             SuspendLayout();
             try { update(); }
@@ -56,23 +88,44 @@ namespace Fm24Editor
                 if (handler != null) handler(this, EventArgs.Empty);
             }
         }
+
+        internal DataGridViewRow ResultRow(object identity, params object[] values)
+        {
+            var row = (DataGridViewRow)RowTemplate.Clone();
+            row.CreateCells(this, values);
+            row.Tag = identity;
+            return row;
+        }
+
+        internal void ReplaceResults(DataGridViewRow[] rows)
+        {
+            UpdateRows(() =>
+            {
+                Rows.Clear();
+                if (rows.Length > 0) Rows.AddRange(rows);
+                ClearSelection();
+                SetEmptyMessage("没有符合条件的记录，请调整筛选条件。");
+            });
+        }
     }
 
     partial class MainForm
     {
         readonly ComboBox playerAttributeCategory=new ComboBox{Name="PlayerAttributeCategory",DropDownStyle=ComboBoxStyle.DropDownList,Width=144};
-        readonly TextBox staffAttributeSearch=new TextBox{Name="StaffAttributeSearch",Width=190};
+        readonly TextBox playerAttributeSearch = new FinderSearchTextBox { Name = "PlayerAttributeSearch", Width = 140 };
+        readonly TextBox staffAttributeSearch=new FinderSearchTextBox{Name="StaffAttributeSearch",Width=190};
         static readonly Color UiGridHeader=Color.FromArgb(239,243,249),UiGridSelection=Color.FromArgb(224,235,254);
         internal static void StyleWorkspaceGrid(DataGridView grid)
         {
-            grid.EnableHeadersVisualStyles=false;grid.ColumnHeadersHeight=36;grid.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            grid.EnableHeadersVisualStyles=false;grid.ColumnHeadersHeight=Math.Max(36,grid.Font.Height+12);grid.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
             grid.BackgroundColor=Color.White;grid.BorderStyle=BorderStyle.FixedSingle;grid.GridColor=UiLine;
             grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
             var header=grid.ColumnHeadersDefaultCellStyle;
             header.BackColor=header.SelectionBackColor=UiGridHeader;
             header.ForeColor=header.SelectionForeColor=UiMuted;
             header.Font=UiBoldFont;header.WrapMode=DataGridViewTriState.False;
-            grid.RowTemplate.Height=30;
+            grid.RowTemplate.Height=Math.Max(30,grid.Font.Height+10);
             var body=grid.DefaultCellStyle;
             body.BackColor=Color.White;body.ForeColor=UiInk;body.Padding=new Padding(4,2,4,2);
             body.SelectionBackColor=UiGridSelection;body.SelectionForeColor=UiInk;
@@ -90,7 +143,7 @@ namespace Fm24Editor
                 var button=control as Button;
                 if(button!=null && button.FlatStyle!=FlatStyle.Flat)StyleButton(button);
                 var list=control as ListBox;
-                if(list!=null){list.BackColor=Color.White;list.ForeColor=UiInk;list.IntegralHeight=false;list.HorizontalScrollbar=true;}
+                if(list!=null){list.BackColor=Color.White;list.ForeColor=UiInk;list.BorderStyle=BorderStyle.FixedSingle;list.IntegralHeight=false;list.HorizontalScrollbar=true;}
                 var tabs=control as TabControl;
                 if(tabs!=null && !(tabs is ContentTabs)){tabs.Padding=new Point(12,6);foreach(TabPage page in tabs.TabPages){page.BackColor=Color.White;}}
                 PolishWorkspace(control);
@@ -100,32 +153,64 @@ namespace Fm24Editor
         {
             var bar=WrappingBar("PlayerAttributeToolbar");
             playerAttributeCategory.Items.AddRange(new object[]{"全部属性","技术","精神","身体与惯用脚","门将","隐藏与性格"});playerAttributeCategory.SelectedIndex=0;
-            bar.Controls.Add(FieldGroup(FieldLabel("属性类别"),playerAttributeCategory));
-            playerAttributeCategory.SelectedIndexChanged+=delegate{ApplyPlayerAttributeFilter();};return bar;
+            bar.Controls.Add(FieldGroup(FieldLabel("类别"),playerAttributeCategory));
+            bar.Controls.Add(FieldGroup(FieldLabel("查找属性"),playerAttributeSearch));
+            var reset = new Button { Name = "ResetPlayerAttributesFilter", Text = "清除筛选", AutoSize = true };
+            StyleButton(reset);
+            reset.Click += delegate { playerAttributeSearch.Clear(); playerAttributeCategory.SelectedIndex = 0; };
+            bar.Controls.Add(reset);
+            playerAttributeCategory.SelectedIndexChanged+=delegate{ApplyPlayerAttributeFilter();};
+            playerAttributeSearch.TextChanged+=delegate{ApplyPlayerAttributeFilter();};
+            return bar;
         }
-        static int PlayerAttributeGroup(int index)
+        static readonly int[] AttributeGroups = BuildAttributeGroups();
+        static int[] BuildAttributeGroups()
         {
-            if(index>=54 || new[]{41,44,47,48,49}.Contains(index))return 5;
-            if(new[]{11,12,13,14,15,16,19,21,31,32,33}.Contains(index))return 4;
-            if(new[]{24,25,34,36,37,38,39,42,46,50}.Contains(index))return 3;
-            if(new[]{17,18,20,26,28,29,40,43,45,51,52,53}.Contains(index))return 2;
-            return 1;
+            var groups = Enumerable.Repeat(1, 54).ToArray();
+            foreach(int i in new[]{41,44,47,48,49})groups[i]=5;
+            foreach(int i in new[]{11,12,13,14,15,16,19,21,31,32,33})groups[i]=4;
+            foreach(int i in new[]{24,25,34,36,37,38,39,42,46,50})groups[i]=3;
+            foreach(int i in new[]{17,18,20,26,28,29,40,43,45,51,52,53})groups[i]=2;
+            return groups;
         }
         void ApplyPlayerAttributeFilter()
         {
-            if(gridAttrs.Rows.Count==0)return;gridAttrs.EndEdit();gridAttrs.CurrentCell=null;int selected=playerAttributeCategory.SelectedIndex;
-            for(int i=0;i<gridAttrs.Rows.Count;i++)gridAttrs.Rows[i].Visible=selected<=0 || PlayerAttributeGroup(i)==selected;
+            int selected = playerAttributeCategory.SelectedIndex;
+            ApplyAttributeFilter(gridAttrs, playerAttributeSearch.Text, selected);
         }
         Control BuildStaffAttributeToolbar()
         {
             var bar=WrappingBar("StaffAttributeToolbar");
             bar.Controls.Add(FieldGroup(FieldLabel("筛选属性名称"),staffAttributeSearch));
+            var reset = new Button {Name="ResetStaffAttributesFilter", Text="清除筛选", AutoSize=true};
+            StyleButton(reset);
+            reset.Click += delegate {staffAttributeSearch.Clear();};
+            bar.Controls.Add(reset);
             staffAttributeSearch.TextChanged+=delegate{ApplyStaffAttributeFilter();};return bar;
         }
         void ApplyStaffAttributeFilter()
         {
-            if(gridStaff.Rows.Count==0)return;gridStaff.EndEdit();gridStaff.CurrentCell=null;string query=staffAttributeSearch.Text.Trim();
-            foreach(DataGridViewRow row in gridStaff.Rows)row.Visible=query.Length==0 || Convert.ToString(row.Cells[0].Value).IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0;
+            ApplyAttributeFilter(gridStaff, staffAttributeSearch.Text, 0);
+        }
+
+        static void ApplyAttributeFilter(WorkspaceGrid grid, string text, int category)
+        {
+            if (grid.Rows.Count == 0 || !grid.EndEdit()) return;
+            string query = text.Trim();
+            grid.UpdateRows(() =>
+            {
+                grid.CurrentCell = null;
+                int shown = 0;
+                foreach (DataGridViewRow row in grid.Rows)
+                {
+                    int group = row.Index < AttributeGroups.Length ? AttributeGroups[row.Index] : 5;
+                    bool match = (category <= 0 || category == group) && (query.Length == 0 ||
+                        Convert.ToString(row.Cells[0].Value).IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
+                    if (match) shown++;
+                    if (row.Visible != match) row.Visible = match;
+                }
+                grid.SetEmptyMessage("没有匹配的属性，请清除筛选。", shown == 0);
+            });
         }
         static TableLayoutPanel ManagementForm(string name)
         {
@@ -158,7 +243,9 @@ namespace Fm24Editor
         TabPage BuildClubManagementTab()
         {
             var page=new TabPage("俱乐部管理");var split=splitClubs=new SplitContainer{Dock=DockStyle.Fill};
-            split.Panel1.Controls.Add(lstClubs);split.Panel1.Controls.Add(SearchWithListSpacing(txtClubSearch));split.Panel1.Controls.Add(new Label{Text="搜索俱乐部",Dock=DockStyle.Top,Height=26,ForeColor=UiMuted});
+            split.Panel1.Controls.Add(lstClubs);
+            clubDirectory = new DirectoryBar("Club", "俱乐部", txtClubSearch, () => lstClubs, FilterClubs);
+            split.Panel1.Controls.Add(clubDirectory);
             var sections=new TabControl{Name="ClubManagementSections",Dock=DockStyle.Fill};
             var money=new TabPage("资金与预算"){AutoScroll=true};var facilities=new TabPage("设施与球场"){AutoScroll=true};var identity=new TabPage("资料与票务"){AutoScroll=true};sections.TabPages.AddRange(new[]{money,facilities,identity});
             var finance=ManagementForm("ClubFinanceForm");AddCurRow(finance,0,"俱乐部结余（{C}）",txtBalance);AddCurRow(finance,1,"剩余转会预算（{C}）",txtTransfer);AddCurRow(finance,2,"下赛季转会预算（{C}）",txtTransferNext);AddCurRow(finance,3,"周薪预算（{C}）",txtWage);
@@ -184,7 +271,7 @@ namespace Fm24Editor
             btnFreezeClub.Click+=delegate{if(loadedClub!=null)lblStatus.Text=FreezeMoney(loadedClub)+" 项资金已冻结，详情见冻结管理。";};
             btnClubSponsors.Click+=delegate{SponsorsDialog();};
             split.Panel2.Controls.Add(sections);split.Panel2.Controls.Add(actions);split.Panel2.Controls.Add(lblClub);page.Controls.Add(split);
-            txtClubSearch.TextChanged+=delegate{FilterClubs();};lstClubs.SelectedIndexChanged+=delegate{LoadClub(lstClubs.SelectedItem as Club);};return page;
+            lstClubs.SelectedIndexChanged+=delegate{LoadClub(lstClubs.SelectedItem as Club);};return page;
         }
         TabPage BuildReadableLogTab()
         {
@@ -217,10 +304,38 @@ namespace Fm24Editor
             var more=new Button{Name="SquadMoreActions",Text="更多批量操作…",Width=145};StyleButton(more);bar.Controls.Add(more);
             var menu=new ContextMenuStrip();menu.Items.Add(MenuGroup("属性与冻结",maximize,freeze));menu.Opening+=delegate{RefreshCommandMenu(menu.Items);};more.Click+=delegate{menu.Show(more,new Point(0,more.Height));};more.ContextMenuStrip=menu;
         }
-        void OrganizeFinderToolbar(FlowLayoutPanel bar,Button search)
+        void OrganizeFinderToolbar(FlowLayoutPanel bar,Button search,WorkspaceGrid grid, Label summary)
         {
             bar.BackColor=UiInset;bar.Padding=new Padding(10,4,10,4);
             StyleButton(search,WorkspaceButtonRole.Primary);search.Text="搜索名单";search.AutoSize=true;search.Width=110;
+            bar.SetFlowBreak(bar.Controls[bar.Controls.IndexOf(search)-1], true);
+            var reset = new Button { Name = grid == gridFind ? "ResetPlayerFinder" : "ResetStaffFinder",
+                Text = "重置条件", AutoSize = true };
+            StyleButton(reset);
+            bar.Controls.Add(reset);
+            search.EnabledChanged += delegate { reset.Enabled = search.Enabled; };
+            // Capture the actual initial values so defaults cannot drift between the two forms.
+            var fields = bar.Controls.Cast<Control>().SelectMany(c => c.Controls.Cast<Control>().Concat(new[] { c })).ToList();
+            var defaults = fields.OfType<NumericUpDown>().ToDictionary(x => x, x => x.Value);
+            var initial = summary.Text;
+            grid.SetEmptyMessage("设置筛选条件，按 Enter 搜索名单。");
+            reset.Click += delegate
+            {
+                if (!search.Enabled) return;
+                foreach (var input in fields.OfType<TextBox>()) input.Clear();
+                foreach (var input in fields.OfType<ComboBox>()) input.SelectedIndex = 0;
+                foreach (var input in fields.OfType<CheckBox>()) input.Checked = false;
+                foreach (var pair in defaults) pair.Key.Value = pair.Value;
+                if (grid == gridStaffFind)
+                {
+                    grid.Columns[4].HeaderText = "属性一";
+                    grid.Columns[5].HeaderText = "属性二";
+                }
+                grid.UpdateRows(() => grid.Rows.Clear());
+                grid.SetEmptyMessage("已恢复默认条件，按 Enter 重新搜索。");
+                summary.Text = initial;
+                fields.OfType<TextBox>().First().Focus();
+            };
         }
 
         FinderFilterBar FinderFilters(string name)
@@ -235,7 +350,8 @@ namespace Fm24Editor
             var button=new Button{Name=name,Text="打开资料",AutoSize=true,Width=100,Enabled=false};
             StyleButton(button);bar.Controls.Add(button);
             Func<T> selected=()=>results.CurrentRow!=null && results.CurrentRow.Selected?results.CurrentRow.Tag as T:null;
-            Action update=()=>button.Enabled=search.Enabled && selected()!=null;
+            Action update=()=>{if(!results.UpdatingRows)button.Enabled=search.Enabled && selected()!=null;};
+            results.RowsUpdated+=delegate{update();};
             results.CurrentCellChanged+=delegate{update();};
             results.SelectionChanged+=delegate{update();};
             results.RowsRemoved+=delegate{update();};
@@ -250,7 +366,7 @@ namespace Fm24Editor
             button.Click+=delegate{results.OpenSelectedResult();};
             results.CellDoubleClick+=(sender,args)=>
             {
-                if(args.RowIndex<0 || (args.ColumnIndex>=0 && results.Columns[args.ColumnIndex] is DataGridViewCheckBoxColumn))return;
+                if(!search.Enabled || args.RowIndex<0 || (args.ColumnIndex>=0 && results.Columns[args.ColumnIndex] is DataGridViewCheckBoxColumn))return;
                 var item=results.Rows[args.RowIndex].Tag as T;
                 if(item!=null)open(item);
             };

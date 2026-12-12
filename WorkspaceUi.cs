@@ -27,7 +27,7 @@ namespace Fm24Editor
         internal static readonly Color UiInset=Color.FromArgb(247,249,252);
         internal static readonly Color UiSuccessInk=Color.FromArgb(25,100,65),UiWarningInk=Color.FromArgb(122,79,12),UiErrorInk=Color.FromArgb(156,35,34);
         static readonly Color UiSurface=Color.FromArgb(244,247,251),UiStatus=Color.FromArgb(234,240,248);
-        static readonly Color UiLine=Color.FromArgb(224,230,238),UiAccent=Color.FromArgb(37,99,210);
+        internal static readonly Color UiLine=Color.FromArgb(218,225,235),UiAccent=Color.FromArgb(37,99,210);
         static readonly Color UiUndo=Color.FromArgb(255,249,235),UiUndoLine=Color.FromArgb(226,205,165);
         static readonly Color UiDisabledButton=Color.FromArgb(235,239,244),UiDisabledText=Color.FromArgb(111,121,135);
         string lastScanReport="尚未连接游戏。先在 FM 中载入存档，再点击「挂接并扫描」。";
@@ -195,12 +195,10 @@ namespace Fm24Editor
             identity.Name="AppIdentity";
             StyleButton(btnScan,WorkspaceButtonRole.Primary);
             btnScan.Name="AttachAndScan";btnScan.AutoSize=true;btnScan.Width=132;
-            progress.Name="ScanProgress";progress.Size=new Size(110,16);
-            progress.Margin=new Padding(4,0,8,0);
             lblMoney.Name="CurrencyDisplayHint";lblMoney.AutoSize=true;lblMoney.AutoEllipsis=false;
             lblMoney.MaximumSize=new Size(280,0);lblMoney.TextAlign=ContentAlignment.MiddleLeft;
             lblMoney.ForeColor=UiMuted;lblMoney.Padding=Padding.Empty;lblMoney.Margin=Padding.Empty;
-            var connection=FieldGroup(btnScan,progress,lblMoney);
+            var connection=FieldGroup(btnScan,BuildConnectionIndicator(),lblMoney);
             connection.Name="ConnectionBar";
             btnCalibrate.Text="显示货币…";StyleButton(btnCalibrate);btnCalibrate.AutoSize=true;btnCalibrate.Width=100;
             var names=new Button {Name="NameCatalogButton",Text="姓名库…",Width=90,AutoSize=true};StyleButton(names);
@@ -218,15 +216,18 @@ namespace Fm24Editor
             tabs.Name="WorkspaceTabs";tabs.Appearance=TabAppearance.FlatButtons;tabs.SizeMode=TabSizeMode.Fixed;
             tabs.ItemSize=new Size(1,1);tabs.Multiline=true;
             var area=new Panel {Name="Workspace",Dock=DockStyle.Fill,Padding=new Padding(0,10,12,8),BackColor=UiSurface};
-            var navigation=new FlowLayoutPanel {Name="WorkspaceNavigation",Dock=DockStyle.Left,Width=176,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(10,4,10,8)};
-            var buttons=new Dictionary<int,Button>();
+            var navHost=new Panel {Dock=DockStyle.Left,Width=176,Padding=new Padding(0,0,10,0)};
+            var navigation=new FlowLayoutPanel {Name="WorkspaceNavigation",Dock=DockStyle.Fill,BackColor=WorkspaceNavigationButton.Rail,
+                FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(9,4,9,8)};
+            navHost.Controls.Add(navigation);
+            var buttons=new Dictionary<int,WorkspaceNavigationButton>();
             Action<string,int[],string[]> group=(heading,indices,labels)=>
             {
-                navigation.Controls.Add(new Label {Text=heading,ForeColor=UiMuted,AutoSize=false,Width=148,Height=28,Padding=new Padding(8,6,0,0),Margin=new Padding(0,6,0,2)});
+                navigation.Controls.Add(new Label {Text=heading,ForeColor=WorkspaceNavigationButton.Caption,AutoSize=false,Width=148,
+                    Height=28,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(9,0,0,0),Margin=new Padding(0,6,0,2)});
                 for(int i=0;i<indices.Length;i++)
                 {
-                    int index=indices[i];var button=new Button {Name="Navigate"+index,Text=labels[i],Tag=index,Width=148,Height=36,TextAlign=ContentAlignment.MiddleLeft};
-                    StyleButton(button);button.FlatAppearance.BorderSize=0;button.Padding=new Padding(12,0,4,0);button.Margin=new Padding(0,2,0,2);
+                    int index=indices[i];var button=new WorkspaceNavigationButton(index,labels[i]);
                     button.Click+=delegate {tabs.SelectedIndex=index;};buttons.Add(index,button);navigation.Controls.Add(button);
                 }
             };
@@ -235,29 +236,38 @@ namespace Fm24Editor
             group("工具与记录",new[]{7,8,9},new[]{"赛事与报名","冻结管理","变更记录"});
             Action highlight=()=>
             {
-                foreach(var item in buttons)
-                {
-                    bool selected=item.Key==tabs.SelectedIndex;
-                    SetButtonRole(item.Value,selected?WorkspaceButtonRole.Primary:WorkspaceButtonRole.Secondary);
-                    if(!selected)item.Value.BackColor=Color.Transparent;
-                }
+                foreach(var item in buttons) item.Value.SetCurrent(item.Key==tabs.SelectedIndex);
             };
             tabs.SelectedIndexChanged+=delegate {highlight();};highlight();
-            navigation.ClientSizeChanged+=delegate
+            EventHandler fitNavigation=delegate
             {
-                int width=Math.Max(1,navigation.ClientSize.Width-navigation.Padding.Horizontal-SystemInformation.VerticalScrollBarWidth);
-                foreach(Control item in navigation.Controls)item.Width=width;
+                int width=Math.Max(1,navigation.ClientSize.Width-navigation.Padding.Horizontal);
+                navigation.SuspendLayout();
+                try
+                {
+                    foreach(Control item in navigation.Controls)
+                    {
+                        bool link=item is Button;
+                        item.Size=new Size(width,Math.Max(LayoutPixels(link?36:26),item.Font.Height+8));
+                        if(link)item.Padding=new Padding(LayoutPixels(36),0,2,0);
+                    }
+                }
+                finally { navigation.ResumeLayout(true); }
             };
+            navigation.ClientSizeChanged+=fitNavigation;
+            navigation.FontChanged+=fitNavigation;
+            fitNavigation(navigation,EventArgs.Empty);
             foreach(TabPage page in tabs.TabPages){page.BackColor=Color.White;page.Padding=new Padding(10);}
-            area.Controls.Add(tabs);area.Controls.Add(navigation);return area;
+            area.Controls.Add(tabs);area.Controls.Add(navHost);return area;
         }
 
         Control BuildStatusBar()
         {
             var bar=new TableLayoutPanel{Name="ScanStatusBar",Dock=DockStyle.Bottom,AutoSize=true,
-                AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=2,RowCount=2,
+                AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=3,RowCount=2,
                 BackColor=UiStatus,Padding=new Padding(14,2,12,4)};
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -265,6 +275,10 @@ namespace Fm24Editor
             StyleButton(details);
             details.Height=26;details.Anchor=AnchorStyles.Right;details.Margin=new Padding(8,3,0,3);
             details.Click+=delegate {ShowScanDetails();};
+            var full=new Button {Name="ExpandFeedback",Text="查看全文…",Width=104,AutoSize=true};
+            StyleButton(full);
+            full.Height=26;full.Anchor=AnchorStyles.Right;full.Margin=details.Margin;
+            full.Click+=delegate {ViewFeedback();};
             feedbackTitle.Dock=DockStyle.None;feedbackTitle.Anchor=AnchorStyles.Left;
             feedbackTitle.AutoSize=true;feedbackTitle.Margin=Padding.Empty;
             feedbackTitle.Font=new Font(Font,FontStyle.Bold);
@@ -285,9 +299,10 @@ namespace Fm24Editor
                 if(lblStatus.IsHandleCreated)lblStatus.ScrollToCaret();
             };
             bar.Controls.Add(feedbackTitle,0,0);
-            bar.Controls.Add(details,1,0);
+            bar.Controls.Add(full,1,0);
+            bar.Controls.Add(details,2,0);
             bar.Controls.Add(lblStatus,0,1);
-            bar.SetColumnSpan(lblStatus,2);
+            bar.SetColumnSpan(lblStatus,3);
             return bar;
         }
 

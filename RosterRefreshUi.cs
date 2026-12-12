@@ -153,6 +153,7 @@ namespace Fm24Editor
             }
             index.Apply(update);
             players=merged;
+            playerNameOrder=null;
             growthDirectory.UpdateFrom(update.Directory,update.Club);
             CarryGrowth("刷新当前名单",update);
         }
@@ -225,7 +226,11 @@ namespace Fm24Editor
             loadedShirt=null;
             gridAttrs.Rows.Clear();
             gridPos.Rows.Clear();
+            gridAttrs.SetEmptyMessage("选择一名球员，查看和编辑属性。");
+            btnHeal.Enabled = btnSwap.Enabled = btnRelease.Enabled = btnMove.Enabled = btnClauses.Enabled = false;
             btnApplyPlayer.Enabled=false;
+            btnReloadPlayer.Enabled = fm != null && lstPlayers.SelectedItem is Player;
+            btnRetirement.Enabled = btnPlayerAge.Enabled = false;
             btnOptimizeAttributes.Enabled=false;
             lblPlayer.Text=reason;
         }

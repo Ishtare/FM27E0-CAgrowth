@@ -140,6 +140,7 @@ namespace Fm24Editor
         internal bool CheckFinderSave(ulong? observedSaveLoads)
         {
             if (!scannedSaveLoads.HasValue || scannedSaveLoads == observedSaveLoads) return true;
+            SetConnectionState(observedSaveLoads.HasValue ? "存档变化，请重连" : "存档待核对", FeedbackKind.ReadOnly);
             gridFind.UpdateRows(() => gridFind.Rows.Clear());
             InvalidateStaffFinderResults();
             lblFind.Text = lblStaffFind.Text = "存档已切换或正在载入。请重新挂接并搜索名单。";
@@ -178,6 +179,14 @@ namespace Fm24Editor
                 StyleButton(addGrowth, WorkspaceButtonRole.Secondary);
                 toolbar.Controls.Add(addGrowth);
                 addGrowth.Click += delegate { AddFinderPlayersToGrowth(); };
+            }
+
+            foreach (Button action in toolbar.Controls.OfType<Button>())
+            {
+                action.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                action.MinimumSize = new Size(0, 32);
+                action.Margin = new Padding(2, 4, 2, 4);
+                action.Padding = new Padding(2, 0, 2, 0);
             }
 
             Action updateChecks = () =>

@@ -12,6 +12,24 @@ namespace Fm24Editor
 
         internal bool ImeActive { get { return composing || candidateOpen; } }
 
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (!ImeActive && keyData == Keys.Escape && TextLength > 0) return true;
+            if (Parent is DirectoryBar && !ImeActive && (keyData == Keys.Enter || keyData == Keys.Down)) return true;
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyData == Keys.Escape && TextLength > 0 && !ImeActive)
+            {
+                Clear();
+                e.SuppressKeyPress = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
         protected override void WndProc(ref Message message)
         {
             // Let the IME consume its candidate-selection Enter before accepting a search Enter.

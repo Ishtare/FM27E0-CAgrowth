@@ -97,11 +97,34 @@ namespace Fm24Editor
             var details=Named(panel,"ScanDetailsButton");
             var message=Named(panel,"OperationFeedbackText");
             CheckContained(check,panel,"operation feedback",title,details,message);
+            CheckContained(check,panel,"expanded feedback action",title,Named(panel,"ExpandFeedback"),details,message);
             check(Math.Abs(2*title.Top+title.Height-2*details.Top-details.Height)<=2 &&
                 details.Top>=panel.Padding.Top+details.Margin.Top && message.Top-details.Bottom>=details.Margin.Bottom,
                 "feedback title and details button have the same vertical center with breathing room");
             check(message.Height>=message.Font.Height && message.Height<=2*message.Font.Height+7,
                 "scrollable feedback shows at most two lines of text by default");
+        }
+
+        static void CheckDirectoryLayout(Action<bool,string> check,float scale)
+        {
+            using (var host = new Form { AutoScaleMode=AutoScaleMode.None })
+            using (var font = new Font(host.Font.FontFamily,host.Font.SizeInPoints*scale))
+            {
+                var input = new FinderSearchTextBox();
+                var list = new ListBox { Dock=DockStyle.Fill };
+                var directory = new DirectoryBar("Fixture","俱乐部",input,()=>list,()=>{});
+                host.Font=font;
+                host.Controls.Add(list);
+                host.Controls.Add(directory);
+                directory.Bind(Enumerable.Repeat("Club",39207).ToList(),null,false,"empty");
+                ResizeFixture(check,host,new Size(192,470),clientArea:true);
+                var pages = Named(directory,"FixturePaging");
+                CheckContained(check,directory,"club search "+scale,Named(directory,"FixtureCount"),input,
+                    Named(directory,"FixtureClear"),pages);
+                CheckContained(check,pages,"club pages "+scale,pages.Controls.Cast<Control>().ToArray());
+                check(input.Width>=100 && list.Top>=pages.Bottom+6 && list.Items.Count==DirectoryBar.PageSize,
+                    "the large paged directory leaves enough room for typing and results "+scale);
+            }
         }
 
         static void CheckGrowthBatchLayout(Action<bool,string> check,MainForm form,Size size,float fontScale)
@@ -158,6 +181,11 @@ namespace Fm24Editor
                 var fields=(TableLayoutPanel)Named(editor,"GrowthPersonalSettings");
                 CheckContained(check,fields,"personal growth settings "+size+" and font "+fontScale,
                     fields.Controls.Cast<Control>().ToArray());
+                CheckContained(check,editor.Speed.Parent,"growth attribute shortcuts "+size+" and font "+fontScale,
+                    editor.Speed,editor.ClearAttributes);
+                check(editor.ClearAttributes.Width>=editor.ClearAttributes.PreferredSize.Width &&
+                    editor.Speed.Height>=editor.Speed.PreferredSize.Height,
+                    "the growth shortcuts fit without cutting off text "+fontScale);
                 var input=editor.PersonalMultiplier;
                 var reset=editor.FollowGlobal;
                 int width=TextRenderer.MeasureText(input.Items[0].ToString(),input.Font).Width;
@@ -407,6 +435,8 @@ namespace Fm24Editor
                 ResizeFixture(check,fixture,oversize);
                 ResizeFixture(check,fixture,oversize,clientArea:true);
             }
+            CheckDirectoryLayout(check,1f);
+            CheckDirectoryLayout(check,1.4f);
             CheckOptimizationLayout(check,new Size(928,590),1.4f);
             CheckOptimizationLayout(check,new Size(1056,700),1f);
             CheckOptimizationLayout(check,new Size(1280,780),1.4f);
@@ -494,6 +524,10 @@ namespace Fm24Editor
                     var positions=Field<DataGridView>(form,"gridPos");
                     var attributeSplit=Field<SplitContainer>(form,"splitAttrs");
                     var toolbar=Named(tabs.SelectedTab,"PlayerAttributeToolbar");
+                    CheckToolbar(check,toolbar,"player attribute filter "+size,toolbar.Controls.Cast<Control>().ToArray());
+                    var directory=Named(tabs.SelectedTab,"PlayerDirectory");
+                    CheckContained(check,directory,"player query "+size,Named(directory,"PlayerQuery"),
+                        Named(directory,"PlayerClear"),Named(directory,"PlayerCount"));
                     var attributeBounds=InParent(attributes,attributeSplit);
                     var positionBounds=InParent(positions,attributeSplit);
                     check(toolbar.Parent==attributeSplit.Parent && toolbar.Bottom<=attributeSplit.Top &&

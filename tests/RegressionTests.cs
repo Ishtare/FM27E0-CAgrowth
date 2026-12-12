@@ -360,6 +360,7 @@ namespace Fm24Editor
                 RosterRefreshTests.Run(Check);
                 PerformanceMaintenanceTests.Run(Check);
                 WorkspaceLayoutTests.Run(Check);
+                MainForm.CheckWorkspaceExperience(Check);
                 StaffTransferTests.Run(Check);
                 Console.WriteLine("PASS: "+assertions+" assertions; patched club discovery, cross-club queues, squads/loans, names and guarded editing/undo.");return 0;
             }

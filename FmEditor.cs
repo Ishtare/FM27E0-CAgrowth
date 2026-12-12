@@ -214,7 +214,9 @@ namespace Fm24Editor
                     for (int i = 0; i < combo.Items.Count; i++)
                     {
                         var s = combo.Items[i] as string;
-                        if (s != null) combo.Items[i] = Z(s);
+                        if (s == null) continue;
+                        var translated = Z(s);
+                        if (s != translated) combo.Items[i] = translated;
                     }
                 var checks = c as CheckedListBox;
                 if (checks != null)
@@ -496,7 +498,25 @@ namespace Fm24Editor
             }
             return searchKeys;
         }
-        public int MatchRank(string query) { int uid;if(PlayerNames.TryUid(query,out uid) && uid==Uid)return 0;string q=PlayerNames.QueryKey(query);var keys=SearchKeys();return keys.Any(s=>s==q)?0:keys.Any(s=>s.StartsWith(q,StringComparison.Ordinal))?1:2; }
+        internal int NameRank(string key)
+        {
+            if (key.Length == 0) return -1;
+            var names = SearchKeys();
+            if (key.Length == 1 && key[0] >= '\u3400' && key[0] <= '\u9fff')
+                return Array.IndexOf(names, key) >= 0 ? 0 : -1;
+            int rank = -1;
+            foreach (var name in names)
+            {
+                int offset = name.IndexOf(key, StringComparison.Ordinal);
+                if (offset == 0)
+                {
+                    if (key.Length == name.Length) return 0;
+                    rank = 1;
+                }
+                else if (offset > 0 && rank < 0) rank = 2;
+            }
+            return rank;
+        }
         public string DisplayName { get { return ChineseName == null || ChineseName==Name ? Name : ChineseName + (FallbackName==null?"":FallbackName.Badge) + " / " + Name; } }
         public bool Matches(string query)
         {
@@ -533,6 +553,20 @@ namespace Fm24Editor
         public string DisplayName {get{return NameView!=null && NameView.Name==Name?NameView.DisplayName:Name;}}
         public int Uid;
         public bool Matches(string query) { int uid;if(PlayerNames.TryUid(query,out uid))return uid==Uid;if(NameView!=null && NameView.Name==Name){NameView.Search=Search;return NameView.Matches(query);}return PlayerNames.Matches(Search, query); }
+        // The profile directory also searches employers. The finder has its own
+        // club field, so its name field must never match the employer suffix.
+        internal bool MatchesName(string query)
+        {
+            int uid;
+            if (PlayerNames.TryUid(query, out uid)) return uid == Uid;
+            string names = Search ?? Name ?? "";
+            string suffix = " | " + ClubName;
+            if (ClubName != null && names.EndsWith(suffix, StringComparison.Ordinal))
+                names = names.Substring(0, names.Length - suffix.Length);
+            var view = NameView;
+            if (view != null && view.Name == Name) names += "|" + view.ChineseName + "|" + view.NameAliases;
+            return PlayerNames.Matches(names, query);
+        }
         public void SetClub(string club)
         {
             if (ClubName == club) return;
@@ -1879,7 +1913,6 @@ CurrentDateRva = 0x56237C8
         bool forceCalibrate, readOnlyWarned;
         List<Player> players = new List<Player>();
         PlayerRosterIndex rosterIndex;
-        bool fillingPlayerResults;
         long personDetailsRevision;
         PlayerRosterIndex RosterIndex { get { return rosterIndex ?? (rosterIndex = new PlayerRosterIndex(players)); } }
         List<Club> clubs = new List<Club>();
@@ -1904,8 +1937,9 @@ CurrentDateRva = 0x56237C8
 
         TextBox txtPlayerSearch = NewSearchBox();
         ListBox lstPlayers = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
-        DataGridView gridAttrs = NewGrid();
-        DataGridView gridPos = NewGrid();
+        WorkspaceGrid gridAttrs = NewGrid();
+        WorkspaceGrid gridPos = NewGrid();
+        readonly Button btnReloadPlayer = new Button { Text = "重新加载", Width = 80, Enabled = false };
         Label lblPlayer = new Label { Dock = DockStyle.Top, Height = 82, UseMnemonic = false, Font = new Font(SystemFonts.DefaultFont.FontFamily, 10, FontStyle.Bold) };
         Button btnHeal = new Button { Text = "治疗伤病", Width = 100, Enabled = false };
         // buttons that only work when injuries or condition/morale are mapped (switched after each scan)
@@ -1942,7 +1976,6 @@ CurrentDateRva = 0x56237C8
         Label lblWageYear = new Label { AutoSize = true }, lblWageSpend = new Label { AutoSize = true };
         Club loadedClub;
         int?[] loadedFin;
-        bool filteringClubs;
         NumericUpDown[] numFacility = FmLayout.FacilityNames.Select(x => new NumericUpDown { Minimum = 1, Maximum = 20, Width = 60 }).ToArray();
         int[] loadedFacility;
         NumericUpDown numReputation = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 100, Width = 80 };
@@ -1966,7 +1999,10 @@ CurrentDateRva = 0x56237C8
 
         TextBox txtStaffSearch = NewSearchBox();
         ListBox lstStaff = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
-        DataGridView gridStaff = NewGrid();
+        WorkspaceGrid gridStaff = NewGrid();
+        readonly Button btnApplyStaff = new Button { Text = "应用修改", Width = 120, Enabled = false };
+        readonly Button btnReloadStaff = new Button { Text = "重新加载", Width = 80, Enabled = false };
+        readonly Button btnMaxStaff = new Button { Text = "所有属性拉到 20", Width = 140, Enabled = false };
         Label lblStaff = new Label { Dock = DockStyle.Top, Height = 24, Font = new Font(SystemFonts.DefaultFont.FontFamily, 10, FontStyle.Bold) };
         SplitContainer splitStaff;
         Staff loadedStaff;
@@ -1974,7 +2010,6 @@ CurrentDateRva = 0x56237C8
         short[] loadedStaffRep;
         ulong loadedStaffContract; int loadedStaffWage, loadedStaffContractRow; uint loadedStaffExpiry;
         int staffRoleRow = -1;
-        bool filteringStaff;
 
         List<Freeze> freezes = new List<Freeze>();
         ListBox lstFreeze = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, SelectionMode = SelectionMode.MultiExtended };
@@ -1985,7 +2020,7 @@ CurrentDateRva = 0x56237C8
         // CA growth (BuildGrowTab): players watched, plus the game date the last step was paid for
         TextBox txtGrowClubSearch = NewSearchBox();
         ListBox lstGrowClubs = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
-        DataGridView gridGrow = NewGrid();
+        WorkspaceGrid gridGrow = NewGrid();
         Label lblGrow = new Label { Dock = DockStyle.Top, Height = 46, Padding = new Padding(4, 4, 4, 0), UseMnemonic = false };
         // nine speed gears (2x-10x, default 4x); K (in-game days per CA point) = 40 / gear
         ComboBox cmbGrowSpeed = new ComboBox { Width = 84, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -1997,7 +2032,7 @@ CurrentDateRva = 0x56237C8
         bool growOn, growFilling;
         long growDay;
         TabPage growPage, squadPage;
-        bool squadRosterDirty, fillingSquadClubs;
+        bool squadRosterDirty;
         // Monthly refresh rebinds existing watched players; only explicit user selection can add a target.
         // automatically afterwards; this is always on, no switch in the UI
         bool autoScanning;
@@ -2007,7 +2042,7 @@ CurrentDateRva = 0x56237C8
 
         static TextBox NewSearchBox()
         {
-            return new TextBox { Dock = DockStyle.Top, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Microsoft YaHei UI", 9.5F) };
+            return new FinderSearchTextBox { BorderStyle = BorderStyle.FixedSingle, Font = UiFont };
         }
 
         // Grey hint text shown while the box is empty (EM_SETCUEBANNER)
@@ -2102,12 +2137,15 @@ CurrentDateRva = 0x56237C8
             Load += delegate
             {
                 FitWindowToWorkArea(this,this);
-                SetHint(txtPlayerSearch, "中文 / 英文 / UID（如 #735216）");
+                SetHint(txtPlayerSearch, "中文 / 英文 / UID");
                 SetHint(txtClubSearch, ClubSearch.Cue);
+                SetHint(txtPrizeSearch, "搜索赛事名称");
+                SetHint(playerAttributeSearch, "例如  速度");
+                SetHint(staffAttributeSearch, "例如  战术");
                 SetInitialSplitter(splitPlayers,260);
                 SetInitialSplitter(splitClubs,230);
                 SetInitialSplitter(splitStaff,260);
-                SetHint(txtStaffSearch, "姓名 / 俱乐部 / UID…");
+                SetHint(txtStaffSearch, "姓名 / 俱乐部 / UID");
                 SetInitialSplitter(splitSquad,230);
                 SetHint(txtGrowClubSearch, ClubSearch.Cue);
                 SetHint(txtGrowPlayerSearch, "搜索球员姓名或 UID…");
@@ -2147,8 +2185,8 @@ CurrentDateRva = 0x56237C8
             var page = new TabPage("球员");
             var split = splitPlayers = new SplitContainer { Dock = DockStyle.Fill };
             split.Panel1.Controls.Add(lstPlayers);
-            split.Panel1.Controls.Add(SearchWithListSpacing(txtPlayerSearch));
-            split.Panel1.Controls.Add(new Label { Text = "球员搜索：中文 / 英文 / UID", Dock = DockStyle.Top, Height = 24, Padding = new Padding(0, 4, 0, 0) });
+            playerDirectory = new DirectoryBar("Player", "球员", txtPlayerSearch, () => lstPlayers, FilterPlayers);
+            split.Panel1.Controls.Add(playerDirectory);
 
             gridAttrs.Columns.Add("attr", "属性");
             gridAttrs.Columns.Add("value", "数值（1-20）");
@@ -2164,6 +2202,8 @@ CurrentDateRva = 0x56237C8
             gridPos.Columns[0].ReadOnly = true;
             gridPos.Columns[0].FillWeight = 170;
             gridPos.Columns[1].FillWeight = 75;
+            gridAttrs.SetEmptyMessage("选择一名球员，查看和编辑属性。");
+            gridPos.SetEmptyMessage("选择球员后显示位置与状态。");
 
             var right = splitAttrs = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
             right.Panel1.Controls.Add(gridAttrs);
@@ -2171,7 +2211,8 @@ CurrentDateRva = 0x56237C8
 
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(4) };
             var btnApply = btnApplyPlayer;
-            var btnReload = new Button { Text = "重新加载", Width = 80 };
+            var btnReload = btnReloadPlayer;
+            btnPlayerAge.Enabled = btnRetirement.Enabled = false;
             var btnMax = new Button { Name = "FillVerifiedPlayerAttributes", Text = "将全部已验证基础属性填至极值" };
             buttons.Controls.Add(btnApply); buttons.Controls.Add(btnReload); buttons.Controls.Add(btnMax); buttons.Controls.Add(btnHeal); buttons.Controls.Add(btnClauses); buttons.Controls.Add(btnDetails); buttons.Controls.Add(btnCreate); buttons.Controls.Add(btnSwap); buttons.Controls.Add(btnMove); buttons.Controls.Add(btnRelease); buttons.Controls.Add(btnRetirement); buttons.Controls.Add(btnPlayerAge);
             btnPlayerAge.Click += delegate { if (loadedPlayer != null) OpenBirthdayDialog(loadedPlayer.Person, loadedPlayer.DisplayName); };
@@ -2193,8 +2234,7 @@ CurrentDateRva = 0x56237C8
             split.Panel2.Controls.Add(lblPlayer);
             page.Controls.Add(split);
 
-            txtPlayerSearch.TextChanged += delegate { FilterPlayers(); };
-            lstPlayers.SelectedIndexChanged += delegate { if(!fillingPlayerResults)LoadPlayer(lstPlayers.SelectedItem as Player); };
+            lstPlayers.SelectedIndexChanged += delegate { if(!playerDirectory.Filling)LoadPlayer(lstPlayers.SelectedItem as Player); };
             btnReload.Click += delegate { LoadPlayer(loadedPlayer ?? lstPlayers.SelectedItem as Player); };
             btnApply.Click += delegate { ApplyPlayer(); };
             btnHeal.Click += delegate { HealPlayer(); };
@@ -2232,8 +2272,8 @@ CurrentDateRva = 0x56237C8
             var page = new TabPage("球队");
             var split = splitSquad = new SplitContainer { Dock = DockStyle.Fill };
             split.Panel1.Controls.Add(lstSquadClubs);
-            split.Panel1.Controls.Add(SearchWithListSpacing(txtSquadClubSearch));
-            split.Panel1.Controls.Add(new Label { Text = "俱乐部：", Dock = DockStyle.Top, Height = 22, Padding = new Padding(0, 4, 0, 0) });
+            squadDirectory = new DirectoryBar("SquadClub", "俱乐部", txtSquadClubSearch, () => lstSquadClubs, FilterSquadClubs);
+            split.Panel1.Controls.Add(squadDirectory);
 
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(4) };
             btnHealAll = new Button { Text = "治疗所有伤病", Width = 130 };
@@ -2271,13 +2311,13 @@ CurrentDateRva = 0x56237C8
             split.Panel2.Controls.Add(lblSquad);
             page.Controls.Add(split);
 
-            txtSquadClubSearch.TextChanged += delegate { FilterSquadClubs(); };
-            lstSquadClubs.SelectedIndexChanged += delegate { if(!fillingSquadClubs){LoadSquad();UpdateRosterRefreshButtons();} };
-            lstSquad.DoubleClick += delegate
+            lstSquadClubs.SelectedIndexChanged += delegate { if(!squadDirectory.Filling){LoadSquad();UpdateRosterRefreshButtons();} };
+            lstSquad.DoubleClick += delegate { OpenSquadSelection(); };
+            lstSquad.KeyDown += (sender, e) =>
             {
-                var row = lstSquad.SelectedItem as SquadRow; if (row == null) return;
-                txtPlayerSearch.Text = row.P.Name; ((TabControl)page.Parent).SelectedIndex = 0;
-                lstPlayers.SelectedItem = row.P; LoadPlayer(row.P);
+                if (e.KeyData != Keys.Enter) return;
+                e.SuppressKeyPress = true;
+                OpenSquadSelection();
             };
             btnHealAll.Click += delegate
             {
@@ -2314,16 +2354,8 @@ CurrentDateRva = 0x56237C8
         void FilterSquadClubs()
         {
             var selected=lstSquadClubs.SelectedItem as Club;
-            var q = txtSquadClubSearch.Text.Trim();
-            fillingSquadClubs=true;
-            lstSquadClubs.BeginUpdate();
-            try
-            {
-                lstSquadClubs.Items.Clear();
-                lstSquadClubs.Items.AddRange(clubs.Where(c=>ClubSearch.Matches(c,q)).ToArray());
-                if(selected!=null)lstSquadClubs.SelectedItem=lstSquadClubs.Items.Cast<Club>().FirstOrDefault(c=>c.Addr==selected.Addr);
-            }
-            finally{lstSquadClubs.EndUpdate();fillingSquadClubs=false;}
+            var matches = ClubSearch.Filter(clubs, txtSquadClubSearch.Text);
+            squadDirectory.Bind(matches, RebindSelectedClub(matches, selected), false, ClubSearchHint());
             LoadSquad();
             UpdateRosterRefreshButtons();
         }
@@ -2378,22 +2410,26 @@ CurrentDateRva = 0x56237C8
         // ---------- prize money ----------
         List<PrizeTable> prizes = new List<PrizeTable>();
         ListBox lstPrizes = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
-        TextBox txtPrizeSearch = new TextBox { Dock = DockStyle.Top };
-        DataGridView gridPrize = new WorkspaceGrid { Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false };
+        TextBox txtPrizeSearch = NewSearchBox();
+        DirectoryBar prizeDirectory;
+        readonly Button btnApplyPrize = new Button { Text = "应用修改", Width = 120, Enabled = false };
+        readonly Button btnReloadPrize = new Button { Text = "重新加载", Width = 80, Enabled = false };
+        WorkspaceGrid gridPrize = NewGrid();
         PrizeTable loadedPrize; int[] loadedPrizeVals;
 
         TabPage BuildPrizeTab()
         {
             var page = new TabPage("赛事与报名");
             var split = splitPrize = new SplitContainer { Dock = DockStyle.Fill };
-            split.Panel1.Controls.Add(lstPrizes); split.Panel1.Controls.Add(SearchWithListSpacing(txtPrizeSearch));
-            split.Panel1.Controls.Add(new Label { Text = "搜索赛事：", Dock = DockStyle.Top, Height = 22, Padding = new Padding(0, 4, 0, 0) });
+            prizeDirectory = new DirectoryBar("Prize", "赛事奖金", txtPrizeSearch, () => lstPrizes, FilterPrizes);
+            split.Panel1.Controls.Add(lstPrizes); split.Panel1.Controls.Add(prizeDirectory);
             gridPrize.Columns.Add("pos", "名次"); gridPrize.Columns.Add("amount", "奖金");
+            gridPrize.SetEmptyMessage("在左侧选择赛事，查看各阶段奖金。");
             gridPrize.Columns[0].ReadOnly = true;
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(4) };
-            var btnApply = new Button { Text = "应用修改", Width = 120 };
+            var btnApply = btnApplyPrize;
             StyleButton(btnApply,WorkspaceButtonRole.Primary);
-            var btnReload = new Button { Text = "重新加载", Width = 80 };
+            var btnReload = btnReloadPrize;
             buttons.Controls.Add(btnApply); buttons.Controls.Add(btnReload);
             var note = new Label { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(4), ForeColor = UiMuted,
                 Text = "各名次（联赛）或各阶段名次（杯赛）的奖金，跟 FM 在赛事规则里显示的一致。" +
@@ -2401,9 +2437,8 @@ CurrentDateRva = 0x56237C8
             WrapDockedLabel(note);
             split.Panel2.Controls.Add(gridPrize); split.Panel2.Controls.Add(buttons); split.Panel2.Controls.Add(note);
             page.Controls.Add(split);
-            txtPrizeSearch.TextChanged += delegate { FilterPrizes(); };
-            lstPrizes.SelectedIndexChanged += delegate { LoadPrize(lstPrizes.SelectedItem as PrizeTable); };
-            btnReload.Click += delegate { LoadPrize(loadedPrize); };
+            lstPrizes.SelectedIndexChanged += delegate { if (!prizeDirectory.Filling) LoadPrize(lstPrizes.SelectedItem as PrizeTable); };
+            btnReload.Click += delegate { LoadPrize(lstPrizes.SelectedItem as PrizeTable); };
             btnApply.Click += delegate { ApplyPrize(); };
             MountRegistrationWorkspace(page,split);
             return page;
@@ -2412,9 +2447,9 @@ CurrentDateRva = 0x56237C8
         void FilterPrizes()
         {
             var q = txtPrizeSearch.Text.Trim();
-            lstPrizes.BeginUpdate(); lstPrizes.Items.Clear();
-            foreach (var p in prizes.Where(x => q.Length == 0 || x.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0)) lstPrizes.Items.Add(p);
-            lstPrizes.EndUpdate();
+            var matches = q.Length == 0 ? prizes : prizes.Where(x => x.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0).ToList();
+            prizeDirectory.Bind(matches, lstPrizes.SelectedItem as PrizeTable, false, fm == null ? "请先挂接并扫描" : "未找到奖金表");
+            if (loadedPrize != lstPrizes.SelectedItem) LoadPrize(lstPrizes.SelectedItem as PrizeTable);
         }
 
         int[] ReadPrizeVals(PrizeTable p)
@@ -2430,14 +2465,19 @@ CurrentDateRva = 0x56237C8
 
         void LoadPrize(PrizeTable p)
         {
+            loadedPrize = null;
+            loadedPrizeVals = null;
+            btnApplyPrize.Enabled = false;
+            btnReloadPrize.Enabled = p != null && fm != null;
+            gridPrize.Rows.Clear();
             if (p == null || fm == null) return;
             var v = ReadPrizeVals(p);
             if (v == null) { MessageBox.Show("这项赛事的数据已经移位，请重新点「挂接并扫描」。", "奖金"); return; }
             loadedPrize = p; loadedPrizeVals = v;
             gridPrize.Columns[1].HeaderText = "奖金（" + Cur() + ")";
-            gridPrize.Rows.Clear();
             for (int k = 0; k < v.Length; k++) gridPrize.Rows.Add(Ordinal(k + 1), Money(v[k] * Rate()));
             gridPrize.Columns[1].ReadOnly = !Safety.On("prize");
+            btnApplyPrize.Enabled = Safety.On("prize");
         }
 
         void ApplyPrize()
@@ -2485,32 +2525,36 @@ CurrentDateRva = 0x56237C8
             var page = new TabPage("查找球员");
             fPos.Items.Add("不限"); fPos.Items.AddRange(FmLayout.Positions); fPos.SelectedIndex = 0;
             var bar=FinderFilters("PlayerFinderFilters");
-            bar.Controls.Add(FieldGroup(FieldLabel("姓名（中文／英文）"),fName));
+            bar.Controls.Add(FieldGroup(FieldLabel("姓名或 UID"),fName));
             bar.Controls.Add(FieldGroup(FieldLabel("年龄"),fAgeMin,FieldLabel("到"),fAgeMax));
             bar.Controls.Add(FieldGroup(FieldLabel("位置"),fPos));
             bar.Controls.Add(FieldGroup(FieldLabel("CA 不低于"),fCa));
             bar.Controls.Add(FieldGroup(FieldLabel("PA 不低于"),fPa));
             bar.Controls.Add(FieldGroup(FieldLabel("国籍"),fNation));
             bar.Controls.Add(FieldGroup(FieldLabel("俱乐部"),fClub));
-            bar.Controls.Add(FieldGroup(FieldLabel("合同在（年，0 为不限）"),fExpires));
+            bar.Controls.Add(FieldGroup(FieldLabel("到期年份上限（0 不限）"),fExpires));
             bar.Controls.Add(FieldGroup(fListed,fFree));
             var btn = new Button { Name="SearchPlayers", Text="搜索", Width=90 };
             bar.SearchButton = btn;
             bar.Controls.Add(btn);
             foreach (var c in new[] { "姓名", "年龄", "俱乐部", "国籍", "位置", "CA", "PA", "合同到期", "年薪（" + Cur() + "／年）", "已挂牌" }) gridFind.Columns.Add(c, c);
             gridFind.ReadOnly = true; gridFind.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            gridFind.Columns[0].FillWeight = 170; gridFind.Columns[2].FillWeight = 140;
+            int[] weights = { 158, 72, 126, 80, 76, 60, 60, 114, 134, 88 };
+            for (int i = 0; i < weights.Length; i++) gridFind.Columns[i].FillWeight = weights[i];
+            // WinForms may subtract the whole scrollbar from one Fill column.
+            // Reserve space for all three digits even on long result lists.
+            foreach (int index in new[] { 5, 6 })
+            {
+                gridFind.Columns[index].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
+                gridFind.Columns[index].Width = Math.Max(52, TextRenderer.MeasureText("200",gridFind.Font).Width + 22);
+            }
             gridFind.Columns[8].DefaultCellStyle.Format = "N0"; gridFind.Columns[8].DefaultCellStyle.FormatProvider = CultureInfo.InvariantCulture;
             lblFind.Text = "最多显示 1,000 名球员，按潜力排序。选中结果后可打开资料。" + FinderAgeSelectionHint;
             WrapDockedLabel(lblFind);
             page.Controls.Add(gridFind); page.Controls.Add(lblFind); page.Controls.Add(bar);
-            OrganizeFinderToolbar(bar,btn);
+            OrganizeFinderToolbar(bar,btn,gridFind,lblFind);
             btn.Click += delegate { RunFinder(btn); };
-            AddFinderOpenButton<Player>(bar,btn,gridFind,"OpenPlayerFinderResult",p=>
-            {
-                txtPlayerSearch.Text = p.Name; ((TabControl)page.Parent).SelectedIndex = 0;
-                lstPlayers.SelectedItem = p; LoadPlayer(p);
-            });
+            AddFinderOpenButton<Player>(bar,btn,gridFind,"OpenPlayerFinderResult",OpenPlayerProfile);
             AddFinderAgeActions(bar, btn, gridFind, false);
             return page;
         }
@@ -2576,19 +2620,14 @@ CurrentDateRva = 0x56237C8
                         btn.Enabled = true;
                         return;
                     }
-                    gridFind.UpdateRows(() =>
+                    gridFind.Columns[8].HeaderText = "年薪（" + Cur() + "／年）";
+                    gridFind.ReplaceResults(top.Select(r =>
                     {
-                        gridFind.Rows.Clear();
-                        gridFind.Columns[8].HeaderText = "年薪（" + Cur() + "／年）";
-                        foreach (var r in top)
-                        {
-                            // numbers stay numbers so the column headers sort them correctly
-                            int i = gridFind.Rows.Add(r.P.DisplayName, r.Age, r.Club, r.Nation, r.Pos, r.Ca, PaTop(r.Pa), r.Ends, r.Wage > 0 ? Math.Round(r.Wage * rate * 52) : (object)null, r.Listed ? "是" : "");
-                            gridFind.Rows[i].Tag = r.P;
-                            if (r.Pa < 0) gridFind.Rows[i].Cells[6].ToolTipText = "随机区间 " + Math.Max(1, -2 * r.Pa - 30) + "-" + PaTop(r.Pa) + "（存储值为 " + r.Pa + ")";
-                        }
-                        gridFind.ClearSelection();
-                    });
+                        var row = gridFind.ResultRow(r.P, r.P.DisplayName, r.Age, r.Club, r.Nation, r.Pos, r.Ca, PaTop(r.Pa), r.Ends,
+                            r.Wage > 0 ? Math.Round(r.Wage * rate * 52) : (object)null, r.Listed ? "是" : "");
+                        if (r.Pa < 0) row.Cells[6].ToolTipText = "随机区间 " + Math.Max(1, -2 * r.Pa - 30) + "-" + PaTop(r.Pa) + "（存储值为 " + r.Pa + ")";
+                        return row;
+                    }).ToArray());
                     lblFind.Text = res.Count.ToString("N0", CultureInfo.InvariantCulture) + " 名球员符合条件" + (res.Count > 1000 ? "，显示排名靠前的 1000 人" : "") + "。选中结果后可打开资料。";
                     if (!now.HasValue) lblFind.Text += " 游戏日期未知，已按其余条件搜索。";
                     lblFind.Text += " " + FinderAgeSelectionHint;
@@ -2605,6 +2644,7 @@ CurrentDateRva = 0x56237C8
         ComboBox sfAttr1 = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList }, sfAttr2 = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
         NumericUpDown sfMin1 = new NumericUpDown { Minimum = 1, Maximum = 20, Value = 15, Width = 45 }, sfMin2 = new NumericUpDown { Minimum = 1, Maximum = 20, Value = 1, Width = 45 };
         NumericUpDown sfAgeMin = new NumericUpDown { Minimum = 16, Maximum = 90, Value = 16, Width = 50 }, sfAgeMax = new NumericUpDown { Minimum = 16, Maximum = 90, Value = 90, Width = 50 };
+        TextBox sfName = new FinderSearchTextBox { Name = "StaffFinderName", Width = 155 };
         TextBox sfClub = new FinderSearchTextBox { Width = 130 };
         CheckBox sfFree = new CheckBox { Text = "仅无业", AutoSize = true };
         WorkspaceGrid gridStaffFind = NewGrid();
@@ -2618,6 +2658,7 @@ CurrentDateRva = 0x56237C8
             sfAttr1.Items.Add("（不限属性）"); sfAttr1.Items.AddRange(names); sfAttr1.SelectedIndex = 0;
             sfAttr2.Items.Add("（无）"); sfAttr2.Items.AddRange(names); sfAttr2.SelectedIndex = 0;
             var bar=FinderFilters("StaffFinderFilters");
+            bar.Controls.Add(FieldGroup(FieldLabel("姓名或 UID"), sfName));
             bar.Controls.Add(FieldGroup(FieldLabel("职务"),sfJob));
             bar.Controls.Add(FieldGroup(sfAttr1,FieldLabel("不低于"),sfMin1));
             bar.Controls.Add(FieldGroup(FieldLabel("和"),sfAttr2,FieldLabel("不低于"),sfMin2));
@@ -2630,11 +2671,13 @@ CurrentDateRva = 0x56237C8
             foreach (var c in new[] { "姓名", "年龄", "俱乐部", "职务", "属性一", "属性二", "Determination", "年薪（" + Cur() + "／年）" }) gridStaffFind.Columns.Add(c, c);
             gridStaffFind.ReadOnly = true; gridStaffFind.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             gridStaffFind.Columns[0].FillWeight = 170; gridStaffFind.Columns[2].FillWeight = 140; gridStaffFind.Columns[3].FillWeight = 130;
+            gridStaffFind.Columns[1].FillWeight = 80;
+            gridStaffFind.Columns[7].FillWeight = 145;
             gridStaffFind.Columns[7].DefaultCellStyle.Format = "N0"; gridStaffFind.Columns[7].DefaultCellStyle.FormatProvider = CultureInfo.InvariantCulture;
             lblStaffFind.Text = "最多显示 1,000 名职员。选中结果后可打开资料。" + FinderAgeSelectionHint;
             WrapDockedLabel(lblStaffFind);
             page.Controls.Add(gridStaffFind); page.Controls.Add(lblStaffFind); page.Controls.Add(bar);
-            OrganizeFinderToolbar(bar,btn);
+            OrganizeFinderToolbar(bar,btn,gridStaffFind,lblStaffFind);
             btn.Click += delegate { RunStaffFinder(btn); };
             AddFinderOpenButton<Staff>(bar,btn,gridStaffFind,"OpenStaffFinderResult",st=>
             {
@@ -2657,12 +2700,14 @@ CurrentDateRva = 0x56237C8
             if ((a1 >= 0 || a2 >= 0) && !Safety.On("staff"))
             { MessageBox.Show("本次职员属性检查未通过，可使用职务、俱乐部等条件搜索。", "查找职员"); return; }
             string club = sfClub.Text.Trim(); bool free = sfFree.Checked;
+            string nameQuery = sfName.Text.Trim();
             bool ageLimited = sfAgeMin.Value > sfAgeMin.Minimum || sfAgeMax.Value < sfAgeMax.Maximum;
             var connected = fm;
             int revision = staffFinderRevision;
             long detailRevision = personDetailsRevision;
             DateTime? now = ReadAgeDisplayDay();
-            var all = staff.Where(x => !x.Manager).ToList(); double rate = Rate();
+            var all = staff.Where(x => !x.Manager).ToList();
+            double rate = Rate();
             int det = Array.FindIndex(attrs, a => a[0] == "Determination");
             Func<byte[], int, int> val = (b, k) => StaffDisplay(b[(int)(FmLayout.StaffBlockBefore - Convert.ToUInt64(attrs[k][1], 16))], attrs[k][2]);
             gridStaffFind.Columns[4].HeaderText = a1 >= 0 ? Zh.Z(attrs[a1][0]) : "";
@@ -2674,6 +2719,7 @@ CurrentDateRva = 0x56237C8
                 var res = new List<object[]>();
                 foreach (var st in all)
                 {
+                    if (nameQuery.Length != 0 && !st.MatchesName(nameQuery)) continue;
                     int? age = st.Born.HasValue && now.HasValue ? (int?)Birthdays.AgeOn(st.Born.Value, now.Value) : null;
                     if (age.HasValue ? age < ageMin || age > ageMax : now.HasValue && ageLimited) continue;
                     string employer = st.ClubName;
@@ -2706,18 +2752,9 @@ CurrentDateRva = 0x56237C8
                         btn.Enabled = true;
                         return;
                     }
-                    gridStaffFind.UpdateRows(() =>
-                    {
-                        gridStaffFind.Rows.Clear();
-                        gridStaffFind.Columns[7].HeaderText = "年薪（" + Cur() + "／年）";
-                        foreach (var r in top)
-                        {
-                            var st = (Staff)r[0];
-                            int i = gridStaffFind.Rows.Add(st.DisplayName, r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
-                            gridStaffFind.Rows[i].Tag = st;
-                        }
-                        gridStaffFind.ClearSelection();
-                    });
+                    gridStaffFind.Columns[7].HeaderText = "年薪（" + Cur() + "／年）";
+                    gridStaffFind.ReplaceResults(top.Select(r => gridStaffFind.ResultRow(r[0],
+                        ((Staff)r[0]).DisplayName, r[1], r[2], r[3], r[4], r[5], r[6], r[7])).ToArray());
                     lblStaffFind.Text = res.Count.ToString("N0", CultureInfo.InvariantCulture) + " 名职员符合条件" + (res.Count > 1000 ? "，显示排名靠前的 1000 人" : "") + "。选中结果后可打开资料。";
                     if (!now.HasValue) lblStaffFind.Text += " 游戏日期未知，已按其余条件搜索。";
                     lblStaffFind.Text += " " + FinderAgeSelectionHint;
@@ -2747,6 +2784,7 @@ CurrentDateRva = 0x56237C8
             if(!btnScan.Enabled)return;
             attachmentSession++;
             btnScan.Enabled = false;
+            SetConnectionState("扫描中", FeedbackKind.Information, true);
             btnStaffMove.Enabled = false;
             gridFind.Rows.Clear();
             lblFind.Text = "挂接并扫描后可搜索球员。";
@@ -2757,12 +2795,13 @@ CurrentDateRva = 0x56237C8
             UpdateRosterRefreshButtons();
             StopAllFreezes("因重新扫描而停止");
             StopGrow("因重新扫描而停止");
-            ShowClubCatalogEntry(null,null);
             Safety.Off["core"] = "本次连接与扫描尚未完成";
             lastScanReport = "修改器 v" + Version + "；正在开始本次连接与扫描，尚无本次检查结果。";
             try
             {
                 if (fm != null) fm.Dispose();
+                fm = null;
+                ClearAttachmentViews();
                 fm = FmProcess.Attach();
                 Profile.Load(fm, AppDomain.CurrentDomain.BaseDirectory);
             }
@@ -2771,7 +2810,8 @@ CurrentDateRva = 0x56237C8
                 if (fm != null) fm.Dispose(); fm = null;
                 Safety.Off["core"] = "本次连接未成功";
                 lastScanReport = "修改器 v" + Version + "；本次连接失败，全部编辑功能保持只读。\r\n" + ex.Message;
-                lblStatus.Text = "本次连接失败；可从「连接详情…」复制诊断。";
+                SetConnectionState("连接失败", FeedbackKind.Failed);
+                ShowOperationFeedback(FeedbackKind.Failed,"连接失败。请确认 FM 已载入存档，可在「连接详情」复制诊断。");
                 LogLine(lastScanReport);
                 MessageBox.Show(lastScanReport, "挂接游戏"); btnScan.Enabled = true; return;
             }
@@ -2803,13 +2843,11 @@ CurrentDateRva = 0x56237C8
                     return result;
                 });
                 if(closingEditor || IsDisposed)return;
-                growthDirectory=r.Growth;growthSquadViews.Clear();growthLoanViews.Clear();
-                checkedGrowthClubs.Clear();combinedGrowthScopeKey="";combinedGrowthLoan=0;
-                browsePlayerUid=queuePlayerUid=0;
+                growthDirectory=r.Growth;
                 scannedSaveLoads=r.SaveLoads;
                 genderFilterVerified=r.GenderVerified;
                 retirementManager = r.RetirementManager;
-                players = r.Players; rosterIndex = r.RosterIndex;
+                PublishPlayerDirectory(r);
                 clubs = r.Clubs; staff = r.Staff;
                 prizes = r.Prizes; FilterPrizes();
                 firstNames = r.FirstNames; lastNames = r.LastNames; commonNames = r.CommonNames; nations = r.Nations; cities = r.Cities; cityNames = r.CityNames;
@@ -2822,11 +2860,10 @@ CurrentDateRva = 0x56237C8
                     players.Count.ToString("N0") + " 名球员，" + staff.Count.ToString("N0") + " 名职员，" + clubs.Count.ToString("N0") + " 家俱乐部。" +
                     Safety.Summary() + " " + r.GenderNote + "。 扫描耗时 " + scanTimer.Elapsed.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture) + " 秒。";
                 btnScan.Enabled = true;
+                UpdateScanSummary();
                 btnHealAll.Enabled = Safety.On("injury");
                 btnFresh.Enabled = btnFreezeAll.Enabled = btnFreeze.Enabled = Safety.On("status");
                 FilterPlayers(); FilterClubs(); FilterSquadClubs(); FilterStaff();
-                // the old Player objects are stale now, so the growth watch starts empty
-                growWatch.Clear(); growthPreferences.Clear(); StopGrow("重新扫描后旧对象已失效");
                 FilterGrowClubs();
                 txtPlayerSearch.Focus();
                 lastScanReport=AttachReport.Build(fm.Version,tested,r,Safety.Off,Safety.Partial(),calib)+"\r\n\r\n"+string.Join("\r\n",calib.Concat(r.Diagnostics).Concat(checks));
@@ -2839,7 +2876,8 @@ CurrentDateRva = 0x56237C8
                 if(closingEditor || IsDisposed)return;
                 Safety.Off["core"]="本次扫描未完成";
                 lastScanReport="扫描未完成。"+ex.Message;
-                lblStatus.Text=lastScanReport;
+                SetConnectionState("扫描失败", FeedbackKind.Failed);
+                ShowOperationFeedback(FeedbackKind.Failed, lastScanReport);
                 LogLine(lastScanReport);
             }
             finally
@@ -3090,38 +3128,34 @@ CurrentDateRva = 0x56237C8
         }
 
         void FilterPlayers()
-        { FilterPlayerResults(null); }
+        {
+            var selected = lstPlayers.SelectedItem as Player;
+            if (selected != null)
+            {
+                // A monthly refresh replaces the snapshot. Never bind the open
+                // draft to a different person merely because the UID matches.
+                var current = RosterIndex.Unique(selected.Uid);
+                if (current != null && current.Person == selected.Person && current.Extra == selected.Extra)
+                    selected = current;
+            }
+            FilterPlayerResults(selected);
+            if (loadedPlayer != null && lstPlayers.SelectedIndex < 0)
+                ClearPlayerPreview("在搜索结果中选择球员，查看资料后再应用修改。");
+        }
 
         void FilterPlayerResults(Player selected)
         {
             var q = txtPlayerSearch.Text.Trim();
-            fillingPlayerResults=true;
-            lstPlayers.BeginUpdate();
-            try
-            {
-                lstPlayers.Items.Clear();
-                if(!PlayerNames.CanSearchPlayer(q))return;
-                int uid;
-                var matches=PlayerNames.TryUid(q,out uid)?RosterIndex.ForUid(uid):players.Where(x=>x.Matches(q));
-                lstPlayers.Items.AddRange(matches.OrderBy(x=>x.MatchRank(q)).ThenBy(x=>x.Name).Take(500).Cast<object>().ToArray());
-                if(selected!=null && lstPlayers.Items.Contains(selected))lstPlayers.SelectedItem=selected;
-            }
-            finally{lstPlayers.EndUpdate();fillingPlayerResults=false;}
+            bool valid = PlayerNames.CanSearchPlayer(q);
+            var matches = valid ? RankedPlayers(q) : new List<Player>();
+            playerDirectory.Bind(matches, selected, false, q.Length == 0 ? PlayerSearchHint :
+                !valid ? "请至少输入两个字符" : players.Count == 0 ? "请先挂接并扫描" : "未找到球员");
         }
 
         void FilterClubs()
         {
-            var q = txtClubSearch.Text.Trim();
             var selected = lstClubs.SelectedItem as Club;
-            filteringClubs = true;
-            lstClubs.BeginUpdate();
-            try
-            {
-                lstClubs.Items.Clear();
-                lstClubs.Items.AddRange(clubs.Where(c=>ClubSearch.Matches(c,q)).ToArray());
-                if (selected != null && lstClubs.Items.Contains(selected)) lstClubs.SelectedItem = selected;
-            }
-            finally { lstClubs.EndUpdate(); filteringClubs = false; }
+            clubDirectory.Bind(ClubSearch.Filter(clubs, txtClubSearch.Text), selected, false, ClubSearchHint());
             var current = lstClubs.SelectedItem as Club;
             if (current != loadedClub) LoadClub(current);
         }
@@ -3145,6 +3179,7 @@ CurrentDateRva = 0x56237C8
             var b = fm.Read(p.Block, FmLayout.PosCount + FmLayout.AttrCount);
             if (!FmLayout.ValidBlock(b)) { ClearPlayerPreview("球员属性尚未完整读取，请稍后重新读取。"); return; }
             loadedPlayer = p;
+            btnReloadPlayer.Enabled = btnPlayerAge.Enabled = btnRetirement.Enabled = true;
             btnApplyPlayer.Enabled=Safety.On("core");
             btnOptimizeAttributes.Enabled=Safety.On("core") && Safety.On("ability") && Safety.On("date");
             var packedBirthday = fm.ReadU32(p.Person + FmLayout.BirthDate);
@@ -3742,7 +3777,7 @@ CurrentDateRva = 0x56237C8
                 list.BeginUpdate(); list.Items.Clear();
                 var q = search.Text.Trim();
                 if (PlayerNames.CanSearchPlayer(q))
-                    foreach (var o in players.Where(x => x != p && x.Club != 0 && x.Matches(q)).OrderBy(x => x.MatchRank(q)).ThenBy(x => x.Name).Take(200))
+                    foreach (var o in RankedPlayers(q).Where(x => x != p && x.Club != 0).Take(200))
                         list.Items.Add(new KeyValuePair<string, Player>(o + "  " + ClubNameOf(o.Club), o));
                 list.DisplayMember = "Key";
                 list.EndUpdate();
@@ -3854,7 +3889,7 @@ CurrentDateRva = 0x56237C8
             {
                 list.BeginUpdate(); list.Items.Clear();
                 var q = search.Text.Trim();
-                if (PlayerNames.CanSearch(q)) list.Items.AddRange(clubs.Where(c=>c.HasFullFinance && ClubSearch.Matches(c,q)).Take(200).ToArray());
+                if (PlayerNames.CanSearch(q)) list.Items.AddRange(clubs.Where(c=>c.HasFullFinance).Where(ClubSearch.Matcher(q)).Take(200).ToArray());
                 list.EndUpdate();
             };
             list.SelectedIndexChanged += delegate
@@ -4535,7 +4570,7 @@ CurrentDateRva = 0x56237C8
 
         void LoadClub(Club c)
         {
-            if (filteringClubs) return;
+            if (clubDirectory.Filling) return;
             if (c == null || fm == null || !btnScan.Enabled)
             {
                 ShowClubCatalogEntry(c, "请先完成挂接并扫描。");
@@ -5079,29 +5114,28 @@ CurrentDateRva = 0x56237C8
         {
             var page = new TabPage("职员");
             var split = splitStaff = new SplitContainer { Dock = DockStyle.Fill };
-            var searchRow=SearchWithListSpacing(txtStaffSearch);
-            var searchCaption=new Label {Text="搜职员：姓名或俱乐部（至少 2 个字符）\n输入 manager 可编辑你自己",
-                Dock=DockStyle.Top,Height=46,Font=new Font(Font.FontFamily,8.5f),Padding=new Padding(0,2,0,0)};
+            var searchRow = staffDirectory = new DirectoryBar("Staff", "职员", txtStaffSearch, () => lstStaff, () => FilterStaff(false));
             var leftGridInset=new Panel{Dock=DockStyle.Top,Height=0};
             var rightGridInset=new Panel{Dock=DockStyle.Top,Height=0};
             split.Panel1.Controls.Add(lstStaff);
             split.Panel1.Controls.Add(leftGridInset);
             split.Panel1.Controls.Add(searchRow);
-            split.Panel1.Controls.Add(searchCaption);
 
             gridStaff.Columns.Add("attr", "属性");
             gridStaff.Columns.Add("value", "数值");
             gridStaff.Columns.Add("note", "备注");
             gridStaff.Columns[0].ReadOnly = true; gridStaff.Columns[2].ReadOnly = true;
             gridStaff.Columns[0].FillWeight = 160; gridStaff.Columns[2].FillWeight = 70;
+            gridStaff.SetEmptyMessage("选择职员查看资料。输入 manager 可查找你执教的主帅。");
 
             var buttons = WrappingBar("StaffActions");
             buttons.Dock=DockStyle.Bottom;
             buttons.Padding=new Padding(4);
-            var btnApply = new Button { Text = "应用修改", Width = 120 };
+            btnStaffAge.Enabled = false;
+            var btnApply = btnApplyStaff;
             StyleButton(btnApply,WorkspaceButtonRole.Primary);
-            var btnReload = new Button { Text = "重新加载", Width = 80 };
-            var btnMax = new Button { Text = "所有属性拉到 20", Width = 140 };
+            var btnReload = btnReloadStaff;
+            var btnMax = btnMaxStaff;
             buttons.Controls.Add(btnApply); buttons.Controls.Add(btnReload); buttons.Controls.Add(btnMax);
             btnStaffMove = new Button { Name = "StaffTransfer", Text = "转会／职务…", Width = 120, Enabled = false };
             buttons.Controls.Add(btnStaffMove); buttons.Controls.Add(btnStaffAge);
@@ -5117,22 +5151,21 @@ CurrentDateRva = 0x56237C8
             split.Panel2.Controls.Add(lblStaff);
             EventHandler alignStaffTables=delegate
             {
-                int difference=searchCaption.Height+searchRow.Height-lblStaff.Height-staffToolbar.Height;
+                int difference=searchRow.Height-lblStaff.Height-staffToolbar.Height;
                 leftGridInset.Height=Math.Max(0,-difference);
                 rightGridInset.Height=Math.Max(0,difference);
                 split.Panel1.Padding=new Padding(0,0,0,buttons.Height);
             };
-            foreach(var row in new Control[]{searchCaption,searchRow,lblStaff,staffToolbar,buttons})row.SizeChanged+=alignStaffTables;
+            foreach(var row in new Control[]{searchRow,lblStaff,staffToolbar,buttons})row.SizeChanged+=alignStaffTables;
             alignStaffTables(split,EventArgs.Empty);
             page.Controls.Add(split);
 
-            txtStaffSearch.TextChanged += delegate { FilterStaff(); };
-            lstStaff.SelectedIndexChanged += delegate { if (!filteringStaff) LoadStaff(lstStaff.SelectedItem as Staff); };
+            lstStaff.SelectedIndexChanged += delegate { if (!staffDirectory.Filling) LoadStaff(lstStaff.SelectedItem as Staff); };
             gridStaff.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs e)
             {
                 if (e.RowIndex >= 0 && e.RowIndex == staffRoleRow && btnStaffMove.Enabled) MoveStaffDialog(true);
             };
-            btnReload.Click += delegate { LoadStaff(loadedStaff); };
+            btnReload.Click += delegate { LoadStaff(lstStaff.SelectedItem as Staff); };
             btnApply.Click += delegate { ApplyStaff(); };
             btnMax.Click += delegate
             {
@@ -5142,22 +5175,15 @@ CurrentDateRva = 0x56237C8
             return page;
         }
 
-        void FilterStaff()
+        void FilterStaff(bool reload = true)
         {
             var q = txtStaffSearch.Text.Trim();
             var selected = lstStaff.SelectedItem as Staff;
-            filteringStaff = true;
-            lstStaff.BeginUpdate();
-            try
-            {
-                lstStaff.Items.Clear();
-                if (PlayerNames.CanSearch(q))
-                    lstStaff.Items.AddRange(staff.Where(x => x.Matches(q)).Take(500).ToArray());
-                if (selected != null && lstStaff.Items.Contains(selected)) lstStaff.SelectedItem = selected;
-                else if (lstStaff.Items.Count == 1) lstStaff.SelectedIndex = 0;
-            }
-            finally { lstStaff.EndUpdate(); filteringStaff = false; }
-            if (loadedStaff != null || lstStaff.SelectedItem != null) LoadStaff(lstStaff.SelectedItem as Staff);
+            bool valid = PlayerNames.CanSearch(q);
+            var matches = valid ? staff.Where(x => x.Matches(q)).ToList() : new List<Staff>();
+            staffDirectory.Bind(matches, selected, true, q.Length == 0 ? StaffSearchHint :
+                !valid ? "请至少输入两个字符" : staff.Count == 0 ? "请先挂接并扫描" : "未找到职员");
+            if (loadedStaff != lstStaff.SelectedItem || (reload && loadedStaff != null)) LoadStaff(lstStaff.SelectedItem as Staff);
         }
 
         static int StaffDisplay(byte raw, string scale) { return scale == "5" ? ToDisplay(raw) : raw; }
@@ -5173,6 +5199,8 @@ CurrentDateRva = 0x56237C8
         void LoadStaff(Staff st)
         {
             loadedStaff = null; loadedStaffBlock = null; loadedStaffContract = 0; staffRoleRow = -1;
+            btnApplyStaff.Enabled = btnStaffAge.Enabled = btnMaxStaff.Enabled = false;
+            btnReloadStaff.Enabled = st != null && fm != null;
             btnStaffMove.Enabled = false;
             if (st == null || fm == null)
             {
@@ -5188,6 +5216,8 @@ CurrentDateRva = 0x56237C8
             if (!attributesAvailable && (employment == null || !employment.VerifiesClubAssignment(fm.ReadPtr, fm.Base)))
             { gridStaff.Rows.Clear(); lblStaff.Text = "职员资料已变化，请重新挂接并扫描。"; return; }
             loadedStaff = st; loadedStaffBlock = attributesAvailable ? b : null;
+            btnStaffAge.Enabled = true;
+            btnMaxStaff.Enabled = btnApplyStaff.Enabled = attributesAvailable && Safety.On("staff");
             try { st.Born = Birthdays.Decode(fm.ReadU32(st.Pers + FmLayout.BirthDate).Value); } catch { }
             lblStaff.Text = st.ToString() + "  " + DisplayAge(st.Born);
             gridStaff.Rows.Clear();

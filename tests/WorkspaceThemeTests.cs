@@ -110,6 +110,11 @@ namespace Fm24Editor
                 CheckGrid(check,(DataGridView)typeof(MainForm).GetField(key,fields).GetValue(form),key);
 
             var status=Named<Control>(form,"ScanStatusBar");
+            var nav=Named<Control>(form,"WorkspaceNavigation");
+            foreach(Control item in nav.Controls)
+                CheckContrast(check,item.ForeColor,item is Button?item.BackColor:nav.BackColor,"navigation "+item.Text);
+            var state=Named<Label>(form,"ConnectionState");
+            CheckContrast(check,state.ForeColor,state.BackColor,"connection state");
             var heading=Named<Label>(status,"OperationFeedbackTitle");
             var feedback=Named<TextBox>(status,"OperationFeedbackText");
             CheckContrast(check,feedback.ForeColor,feedback.BackColor,"feedback message");

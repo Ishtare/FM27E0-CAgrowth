@@ -134,6 +134,25 @@ namespace Fm24Editor
         // The patch author uses 东方巨龙. The full and abbreviated names are also in FPF records.
         static readonly string[] DragonNames={"东方巨龙","东方巨龙足球俱乐部","东方龙","东方龙足球俱乐部",
             "Oriental Dragon","Oriental Dragon FC","Oriental Dragon F.C.","Oriental Dragon Football Club"};
+        static readonly HashSet<string> DragonAliases = new HashSet<string>(DragonNames, StringComparer.OrdinalIgnoreCase);
+
+        // Parse the UID once per query. Plain digits may also be part of a
+        // team name ("1907"), whereas "UID 1907" requires the exact ID.
+        internal static Func<Club,bool> Matcher(string query)
+        {
+            query = (query ?? "").Trim();
+            if (query.Length == 0) return c => true;
+            int uid;
+            if (!PlayerNames.TryUid(query, out uid)) return c => MatchesName(c.Name, c.ShortName, query);
+            if (!query.All(char.IsDigit)) return c => c.Uid == uid;
+            return c => c.Uid == uid || MatchesName(c.Name, c.ShortName, query);
+        }
+
+        internal static IList<Club> Filter(List<Club> clubs, string text)
+        {
+            string query = (text ?? "").Trim();
+            return query.Length == 0 ? clubs : clubs.Where(Matcher(query)).ToList();
+        }
 
         static bool Contains(string value,string query)
         {
@@ -142,12 +161,7 @@ namespace Fm24Editor
 
         public static bool Matches(Club club,string query)
         {
-            query=(query??"").Trim();
-            if(query.Length==0)return true;
-            int uid;
-            // Preserve number fragments such as 1907 in club names. Explicit UID queries are exact.
-            if(PlayerNames.TryUid(query,out uid) && (uid==club.Uid || !query.All(char.IsDigit)))return uid==club.Uid;
-            return MatchesName(club.Name,club.ShortName,query);
+            return Matcher(query)(club);
         }
 
         public static bool MatchesName(string fullName,string shortName,string query)
@@ -155,8 +169,7 @@ namespace Fm24Editor
             query=(query??"").Trim();
             if(query.Length==0)return true;
             if(Contains(fullName,query) || Contains(shortName,query))return true;
-            if(!DragonNames.Contains(fullName,StringComparer.OrdinalIgnoreCase) &&
-                !DragonNames.Contains(shortName,StringComparer.OrdinalIgnoreCase))return false;
+            if(!DragonAliases.Contains(fullName) && !DragonAliases.Contains(shortName))return false;
             return DragonNames.Any(name=>Contains(name,query));
         }
     }

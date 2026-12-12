@@ -117,7 +117,12 @@ namespace Fm24Editor
             lstGrowClubs.SelectedItem=club;
             LoadGrow();
             var row=gridGrow.Rows.Cast<DataGridViewRow>().Single(r=>((Player)r.Tag).Uid==player.Uid);
+            var other=gridGrow.Rows.Cast<DataGridViewRow>().First(r=>r!=row);
+            object otherCa=other.Cells[3].Value;
+            other.Cells[3].Value=-42;
             row.Cells[0].Value=true;
+            check((int)other.Cells[3].Value==-42,"a single watch change does not repopulate unrelated growth rows");
+            other.Cells[3].Value=otherCa;
             var target=growWatch.Values.Single();
             check(!growthPreferences.ContainsKey(player.Uid) && GrowGear()==4 &&
                 target.Options.Mode==GrowthMode.CaOnly && !target.UseFocus && target.Focus==null,

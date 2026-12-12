@@ -88,7 +88,10 @@ namespace Fm24Editor
             for(int rate=GrowthOptions.MinMultiplier;rate<=GrowthOptions.MaxMultiplier;rate++)PersonalMultiplier.Items.Add(rate+"x");
             selection.AutoEllipsis=true;
             var quick=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
-            quick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));quick.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,58));quick.Controls.Add(Speed,0,0);quick.Controls.Add(ClearAttributes,1,0);body.Controls.Add(quick,0,3);
+            quick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));quick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            ClearAttributes.AutoSize=true;
+            ClearAttributes.AutoSizeMode=AutoSizeMode.GrowAndShrink;
+            quick.Controls.Add(Speed,0,0);quick.Controls.Add(ClearAttributes,1,0);body.Controls.Add(quick,0,3);
             body.Controls.Add(selection,0,4);
             foreach(string category in new[]{"技术","精神","身体","门将"})
             {
@@ -191,6 +194,9 @@ namespace Fm24Editor
             selectors.RowStyles[2].Height=FollowGlobal.PreferredSize.Height+FollowGlobal.Margin.Vertical;
             body.RowStyles[2].Height=selectors.RowStyles[0].Height+selectors.RowStyles[1].Height+
                 selectors.RowStyles[2].Height+Math.Max(148,Font.Height*9);
+            body.RowStyles[3].Height=Math.Max(Speed.PreferredSize.Height+Speed.Margin.Vertical,
+                ClearAttributes.PreferredSize.Height+ClearAttributes.Margin.Vertical);
+            body.RowStyles[7].Height=2*(Math.Max(32,ApplyChecked.PreferredSize.Height)+ApplyChecked.Margin.Vertical);
             int fixedRows=(int)Math.Ceiling(body.RowStyles.Cast<RowStyle>().Where(row=>row.SizeType==SizeType.Absolute).Sum(row=>row.Height));
             int minimum=fixedRows+Font.Height*12+body.Padding.Vertical;
             int height=Math.Max(minimum,ClientSize.Height-Padding.Vertical);
@@ -254,9 +260,17 @@ namespace Fm24Editor
             {
                 Mode.SelectedIndex=(int)options.Mode;
                 var profile=Context();bool active=uid>0;roles.Bind(options,positions,active && !running && options.UsesAttributes);
-                var checkedValues=!options.UsesAttributes?new int[0]:options.Mode==GrowthMode.SelectedAttributes?options.Attributes:profile.AutomaticTargets.ToArray();
-                foreach(var list in lists)list.Items.Clear();
-                for(int i=0;i<54;i++)if(GrowthProfile.Developable(i) && profile.Cost(i)>0)lists[Category(i)].Items.Add(new AttributeItem{Index=i},checkedValues.Contains(i));
+                var checkedValues=new HashSet<int>(!options.UsesAttributes?new int[0]:
+                    options.Mode==GrowthMode.SelectedAttributes?options.Attributes:profile.AutomaticTargets.ToArray());
+                foreach(var list in lists)list.BeginUpdate();
+                try
+                {
+                    foreach(var list in lists)list.Items.Clear();
+                    if(active)for(int i=0;i<54;i++)
+                        if(GrowthProfile.Developable(i) && profile.Cost(i)>0)
+                            lists[Category(i)].Items.Add(new AttributeItem{Index=i},checkedValues.Contains(i));
+                }
+                finally{foreach(var list in lists)list.EndUpdate();}
                 Mode.Enabled=active && !running;
                 UpdateMultiplierControls();
                 AttributeTabs.Enabled=active && options.UsesAttributes;
@@ -277,12 +291,18 @@ namespace Fm24Editor
         }
         void RefreshSummary()
         {
+            if(uid==0)
+            {
+                selection.ForeColor=MainForm.UiMuted;
+                selection.Text="尚未选择球员";
+                help.Text="选择球员后可调整培养方式和个人倍率。";
+                return;
+            }
             var profile=Context();
             selection.Text=options.Mode==GrowthMode.CaOnly?"属性由 FM 系统分配":options.Mode==GrowthMode.SelectedAttributes?"已选 "+options.Attributes.Length+" 项属性":options.DefendingProfile==-2?profile.DisplayName:"有球 "+options.PossessionWeight+"% / 无球 "+(100-options.PossessionWeight)+"% 综合成长";
             bool invalid=options.Mode==GrowthMode.SelectedAttributes && (options.Attributes.Length==0 || options.Attributes.Any(i=>!GrowthProfile.Developable(i) || profile.Cost(i)<=0));
             selection.ForeColor=invalid?MainForm.UiErrorInk:MainForm.UiInk;
-            if(uid==0)help.Text="连接后选择球员，即可单独设置培养方式。";
-            else if(running)help.Text="成长运行中，停止后可调整设置。预览可随时查看。";
+            if(running)help.Text="成长运行中，停止后可调整设置。预览可随时查看。";
             else if(!options.UsesAttributes)help.Text="修改器只按倍率推进 CA。FM 训练与平衡仍可调整属性。";
             else if(invalid)help.Text="请勾选至少一项可用属性，再开始成长。";
             else if(options.LimitsUnselected)help.Text="上限取本轮开始时的数值，允许自然下滑。低值补强限于已勾选项。";

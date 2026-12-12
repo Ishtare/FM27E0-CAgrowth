@@ -14,7 +14,7 @@ namespace Fm24Editor
         // Advance the watched players by elapsed game days. Focused growth and attribute
         // ceilings use guarded edits and record each transaction for undo.
 
-        readonly TextBox txtGrowPlayerSearch=new TextBox{Name="GrowthPlayerSearch",Width=190};
+        readonly TextBox txtGrowPlayerSearch=new FinderSearchTextBox{Name="GrowthPlayerSearch",Width=190};
         readonly CheckBox onlyGrowChecked=new CheckBox{Name="GrowthOnlyChecked",Text="仅看已勾选",AutoSize=true,Margin=new Padding(0,8,8,0)};
         readonly CheckBox growDetailed=new CheckBox{Name="GrowthDetailedColumns",Text="详细列",AutoSize=true};
         readonly Button btnGrowAll=new Button{Name="GrowthSelectVisible",Text="勾选当前筛选结果",AutoSize=true};
@@ -22,13 +22,14 @@ namespace Fm24Editor
         readonly Button btnGrowEdit=new Button{Name="GrowthEditPlayer",Text="球员设置…",Width=100};
         readonly Button btnGrowOptimize=new Button{Name="GrowthOptimizeAttributes",Text="属性优化…",Width=105};
         readonly Button btnGrowBatch=new Button{Name="GrowthBatchSettings",Text="批量设置整份培养名单…",AutoSize=true,Enabled=false};
+        readonly Button btnGrowFill = new Button { Name = "GrowthFillToPa", Text = "直接到 PA", Width = 100 };
         readonly DataGridViewTextBoxColumn growMultiplierColumn=new DataGridViewTextBoxColumn
         {
             Name="GrowthMultiplier",HeaderText="成长倍率",ReadOnly=true,FillWeight=90,MinimumWidth=96,
             ToolTipText="全局倍率随上方设置变化。自定义倍率仅用于该球员。"
         };
         SplitContainer growContent;
-        bool growClubFilling,growLayoutBusy;
+        bool growLayoutBusy;
         readonly System.Windows.Forms.Timer growthBatchTimer=new System.Windows.Forms.Timer{Interval=15};
         GrowthBatch pendingGrowth;
         bool growthValuesDirty, growthRosterDirty;
@@ -58,12 +59,18 @@ namespace Fm24Editor
                 AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(0,0,12,0)});
             lblGrow.Dock=DockStyle.None;lblGrow.AutoSize=true;lblGrow.Anchor=AnchorStyles.Left;
             lblGrow.Padding=Padding.Empty;lblGrow.ForeColor=UiMuted;title.Controls.Add(lblGrow);
-            cmbGrowSpeed.Name="GrowthSpeed";cmbGrowSpeed.Width=90;cmbGrowSpeed.Margin=new Padding(3,4,8,4);
+            cmbGrowSpeed.Name="GrowthSpeed";cmbGrowSpeed.Width=76;cmbGrowSpeed.Margin=new Padding(3,4,6,4);
             for(int g=GrowthOptions.MinMultiplier;g<=GrowthOptions.MaxMultiplier;g++)cmbGrowSpeed.Items.Add(g+" 倍");
             cmbGrowSpeed.SelectedIndex=GrowthOptions.DefaultMultiplier-GrowthOptions.MinMultiplier;
-            var fill=new Button{Name="GrowthFillToPa",Text="直接到 PA",Width=100};StyleButton(fill);StyleButton(btnGrowEdit);StyleButton(btnGrowToggle,WorkspaceButtonRole.Primary);btnGrowToggle.Width=144;btnGrowToggle.Name="GrowthStartStop";
+            var fill=btnGrowFill;StyleButton(fill);StyleButton(btnGrowEdit);StyleButton(btnGrowToggle,WorkspaceButtonRole.Primary);btnGrowToggle.Width=144;btnGrowToggle.Name="GrowthStartStop";
             StyleButton(btnGrowOptimize);
-            foreach(var button in new[]{btnGrowEdit,btnGrowOptimize,fill,btnGrowToggle})button.AutoSize=true;
+            foreach(var button in new[]{btnGrowEdit,btnGrowOptimize,fill,btnGrowToggle})
+            {
+                button.AutoSize=true;
+                button.AutoSizeMode=AutoSizeMode.GrowAndShrink;
+                button.MinimumSize=new Size(0,32);
+                button.Margin=new Padding(2,4,2,4);
+            }
             var singleActions=FieldGroup(FieldLabel("单人设置"),btnGrowEdit,btnGrowOptimize);
             singleActions.Name="GrowthSingleActions";
             growButtons=FieldGroup(FieldLabel("批量动作"),FieldLabel("全局倍率"),cmbGrowSpeed,fill,btnGrowToggle);
@@ -74,13 +81,17 @@ namespace Fm24Editor
             commands.Controls.Add(growButtons);
             StyleButton(btnGrowBatch,WorkspaceButtonRole.Secondary);
             var batchSettings=FieldGroup(btnGrowBatch);
+            singleActions.Margin=growButtons.Margin=batchSettings.Margin=Padding.Empty;
             batchSettings.Name="GrowthBatchSettingsGroup";
             commands.Controls.Add(batchSettings);
             splitGrow=new SplitContainer{Dock=DockStyle.Fill,Size=new Size(1100,500),SplitterWidth=5,FixedPanel=FixedPanel.Panel1,SplitterDistance=194};
             lstGrowClubs.BorderStyle=BorderStyle.FixedSingle;lstGrowClubs.HorizontalScrollbar=true;splitGrow.Panel1.Padding=new Padding(0,0,8,0);
             splitGrow.Panel1.Controls.Add(lstGrowClubs);splitGrow.Panel1.Controls.Add(growthClubChecks);
-            splitGrow.Panel1.Controls.Add(growthMultiClub);splitGrow.Panel1.Controls.Add(SearchWithListSpacing(txtGrowClubSearch));
-            splitGrow.Panel1.Controls.Add(new Label{Text="选择俱乐部",Dock=DockStyle.Top,Height=26,ForeColor=UiMuted});
+            splitGrow.Panel1.Controls.Add(growthMultiClub);
+            growDirectory = new DirectoryBar("GrowthClub", "俱乐部", txtGrowClubSearch,
+                () => growthMultiClub.Checked ? (ListBox)growthClubChecks : lstGrowClubs,
+                FilterGrowthDirectory);
+            splitGrow.Panel1.Controls.Add(growDirectory);
             var views=BuildGrowthViewBar();ConnectGrowthClubBrowser();
             growContent=new SplitContainer{Name="GrowthContent",Dock=DockStyle.Fill,Size=new Size(900,500),SplitterWidth=5,
                 FixedPanel=FixedPanel.Panel2,Panel1MinSize=0,Panel2MinSize=0,Panel2Collapsed=true};
@@ -96,15 +107,17 @@ namespace Fm24Editor
             foreach(var column in new[]{"球员","年龄","CA","PA 上限","距 PA","累计增加","进度","状态","培养方案"})gridGrow.Columns.Add(column,column);
             gridGrow.Columns[4].HeaderText="PA";gridGrow.Columns[4].ToolTipText="当前潜力上限";
             for(int i=1;i<gridGrow.Columns.Count;i++)gridGrow.Columns[i].ReadOnly=true;
-            gridGrow.Columns[1].FillWeight=180;gridGrow.Columns[1].MinimumWidth=135;
+            gridGrow.Columns[1].FillWeight=154;gridGrow.Columns[1].MinimumWidth=120;
             foreach(int i in new[]{3,4}){gridGrow.Columns[i].FillWeight=45;gridGrow.Columns[i].MinimumWidth=42;}
             foreach(var column in new[]{"所属分队","租借状态","来源／去向","租借到期"})gridGrow.Columns.Add(column,column);
             foreach(int i in new[]{5,6,7,8,12,13})gridGrow.Columns[i].Visible=false;
             gridGrow.Columns[2].FillWeight=42;gridGrow.Columns[2].MinimumWidth=52;
             gridGrow.Columns[10].HeaderText="分队";gridGrow.Columns[11].HeaderText="租借";
-            gridGrow.Columns[10].FillWeight=100;gridGrow.Columns[10].MinimumWidth=96;gridGrow.Columns[11].FillWeight=60;gridGrow.Columns[11].MinimumWidth=58;
+            gridGrow.Columns[10].FillWeight=95;gridGrow.Columns[10].MinimumWidth=80;gridGrow.Columns[11].FillWeight=60;gridGrow.Columns[11].MinimumWidth=58;
             foreach(int i in new[]{10,11,12,13})gridGrow.Columns[i].ReadOnly=true;
             gridGrow.Columns[7].FillWeight=80;gridGrow.Columns[8].FillWeight=110;gridGrow.Columns[9].FillWeight=105;
+            gridGrow.Columns[9].MinimumWidth=112;
+            foreach(int i in new[]{5,6,7,8,12,13})gridGrow.Columns[i].MinimumWidth=(i==5?66:100);
             var clubColumn=gridGrow.Columns[gridGrow.Columns.Add("GrowthPlayingClub","当前效力俱乐部")];
             clubColumn.ReadOnly=true;clubColumn.FillWeight=120;clubColumn.MinimumWidth=112;clubColumn.DisplayIndex=2;
             gridGrow.Columns.Add(growMultiplierColumn);growMultiplierColumn.DisplayIndex=6;
@@ -123,15 +136,20 @@ namespace Fm24Editor
             page.Controls.Add(root);
             ConnectGrowthEditor(growEditor);
             cmbGrowSpeed.SelectedIndexChanged+=delegate{RefreshGrowthMultipliers();};
-            txtGrowClubSearch.TextChanged+=delegate{if(growthMultiClub.Checked)PopulateGrowthClubList();else FilterGrowClubs();};
-            lstGrowClubs.SelectedIndexChanged+=delegate{if(!growClubFilling && !growthMultiClub.Checked){RebuildGrowthScopes();LoadGrow();}};
+            lstGrowClubs.SelectedIndexChanged+=delegate{if(!growDirectory.Filling && !growthMultiClub.Checked){RebuildGrowthScopes();LoadGrow();}};
             txtGrowPlayerSearch.TextChanged+=delegate{if(!switchingGrowthView)LoadGrow();};
             onlyGrowChecked.CheckedChanged+=delegate{if(!showGrowthQueue)LoadGrow();};
             growDetailed.CheckedChanged+=delegate{UpdateGrowthColumns();};
             gridGrow.SelectionChanged+=delegate{if(!growFilling){BindGrowthEditor();RefreshGrowCount();}};
             gridGrow.CurrentCellDirtyStateChanged+=delegate{if(gridGrow.IsCurrentCellDirty)gridGrow.CommitEdit(DataGridViewDataErrorContexts.Commit);};
             gridGrow.CellValueChanged+=(sender,e)=>{if(growFilling || e.RowIndex<0 || e.ColumnIndex!=0 || growOn)return;WatchRow(gridGrow.Rows[e.RowIndex]);};
-            gridGrow.CellDoubleClick+=(sender,e)=>{if(e.RowIndex<0 || e.ColumnIndex==0)return;var player=gridGrow.Rows[e.RowIndex].Tag as Player;if(player==null)return;txtPlayerSearch.Text=player.Name;((TabControl)page.Parent).SelectedIndex=0;lstPlayers.SelectedItem=player;LoadPlayer(player);};
+            gridGrow.CellDoubleClick+=(sender,e)=>{if(e.RowIndex>=0 && e.ColumnIndex>0)OpenPlayerProfile(gridGrow.Rows[e.RowIndex].Tag as Player);};
+            gridGrow.OpenSelectedResult = () =>
+            {
+                if (gridGrow.CurrentRow == null || gridGrow.CurrentCell.ColumnIndex == 0) return false;
+                OpenPlayerProfile(gridGrow.CurrentRow.Tag as Player);
+                return true;
+            };
             btnGrowAll.Click+=delegate{if(growOn)return;foreach(DataGridViewRow row in gridGrow.Rows)WatchPlayer(row.Tag as Player);RefreshGrow();BindGrowthEditor();};
             btnGrowNone.Click+=delegate{if(growOn)return;foreach(DataGridViewRow row in gridGrow.Rows)RemoveGrowthPlayer(row.Tag as Player);LoadGrow();};
             btnRemoveGrowthPlayer.Click+=delegate{if(growOn || gridGrow.CurrentRow==null)return;RemoveGrowthPlayer(gridGrow.CurrentRow.Tag as Player);LoadGrow();};
@@ -150,7 +168,7 @@ namespace Fm24Editor
             {
                 int width=growContent.ClientSize.Width;
                 bool wasCollapsed=growContent.Panel2Collapsed;
-                int rosterMinimum=LayoutPixels(560);
+                int rosterMinimum=LayoutPixels(665);
                 int settingsWidth=Math.Max(LayoutPixels(350),growEditor.Font.Height*22);
                 bool roomForSettings=width>=rosterMinimum+settingsWidth+growContent.SplitterWidth &&
                     growContent.ClientSize.Height>=LayoutPixels(340);
@@ -165,11 +183,23 @@ namespace Fm24Editor
                     growContent.SplitterDistance=width-settingsWidth-growContent.SplitterWidth;
                 }
                 int rosterWidth=growContent.Panel1.ClientSize.Width;
-                txtGrowPlayerSearch.Width=Math.Max(LayoutPixels(80),Math.Min(LayoutPixels(190),rosterWidth-LayoutPixels(12)));
-                growSquadFilter.Width=Math.Max(LayoutPixels(92),Math.Min(LayoutPixels(240),rosterWidth-LayoutPixels(62)));
+                txtGrowPlayerSearch.Width=Math.Max(LayoutPixels(80),Math.Min(LayoutPixels(190),rosterWidth-LayoutPixels(495)));
+                growSquadFilter.Width=Math.Max(LayoutPixels(92),Math.Min(LayoutPixels(240),rosterWidth-LayoutPixels(375)));
                 if(wasCollapsed && !growContent.Panel2Collapsed)BindGrowthEditor();
             }
             finally{growLayoutBusy=false;}
+        }
+
+        void FilterGrowthDirectory()
+        {
+            // Only a different roster selection needs new player reads.
+            var previous = lstGrowClubs.SelectedItem;
+            PopulateGrowthClubList();
+            if (!growthMultiClub.Checked && previous != lstGrowClubs.SelectedItem)
+            {
+                RebuildGrowthScopes();
+                LoadGrow();
+            }
         }
 
         void FilterGrowClubs()
@@ -180,29 +210,11 @@ namespace Fm24Editor
 
         void PopulateGrowthClubList()
         {
-            var selected=lstGrowClubs.SelectedItem as Club;ulong previous=selected==null?0:selected.Addr;string query=txtGrowClubSearch.Text.Trim();
-            var matches=clubs.Where(c=>ClubSearch.Matches(c,query)).ToArray();
-            bool multi=growthMultiClub.Checked;
-            ListBox list=multi?(ListBox)growthClubChecks:lstGrowClubs;
-            growClubFilling=true;list.BeginUpdate();
-            try
-            {
-                if(multi)
-                {
-                    growthClubChecks.Items.Clear();growthClubChecks.Items.AddRange(matches);
-                    if(checkedGrowthClubs.Count>0)for(int i=0;i<matches.Length;i++)
-                        if(checkedGrowthClubs.ContainsKey(GrowthClubKey(matches[i])))growthClubChecks.SetItemChecked(i,true);
-                    return;
-                }
-                lstGrowClubs.Items.Clear();lstGrowClubs.Items.AddRange(matches);
-                if(selected!=null)for(int i=0;i<matches.Length;i++)
-                {
-                    var club=(Club)lstGrowClubs.Items[i];
-                    if(previous!=0?club.Addr==previous:club.Name==selected.Name){lstGrowClubs.SelectedIndex=i;break;}
-                }
-                if(lstGrowClubs.SelectedIndex<0 && lstGrowClubs.Items.Count==1)lstGrowClubs.SelectedIndex=0;
-            }
-            finally{list.EndUpdate();growClubFilling=false;}
+            var matches = ClubSearch.Filter(clubs, txtGrowClubSearch.Text);
+            if (growthMultiClub.Checked)
+                growDirectory.Bind(matches, null, false, ClubSearchHint(), c => checkedGrowthClubs.ContainsKey(GrowthClubKey(c)));
+            else
+                growDirectory.Bind(matches, RebindSelectedClub(matches, lstGrowClubs.SelectedItem as Club), true, ClubSearchHint());
         }
 
         // the date FM shows (today's date when the game date is not readable)
@@ -232,7 +244,8 @@ namespace Fm24Editor
             growFilling=true;
             try
             {
-                gridGrow.Rows.Clear();
+                var rows = new List<DataGridViewRow>();
+                DataGridViewRow same = null;
                 if(fm!=null)
                 {
                     DateTime? now=GrowthToday();string query=txtGrowPlayerSearch.Text.Trim();
@@ -242,15 +255,17 @@ namespace Fm24Editor
                         GrowTarget target;growWatch.TryGetValue(p.Person,out target);
                         if(!showGrowthQueue && onlyGrowChecked.Checked && target==null)continue;
                         var ab=fm.Read(p.Tail-FmLayout.AbilityBeforePerson,4);int ca=ab==null?0:BitConverter.ToInt16(ab,0),pa=ab==null?0:BitConverter.ToInt16(ab,2);
-                        int i=gridGrow.Rows.Add(target!=null,p.DisplayName,"",ca,PaTop(pa),Math.Max(0,PaTop(pa)-ca),target==null?(object)"":target.Added,target==null?"":GrowProgress(target),target==null?"":GrowStatus(target,growOn));
-                        var row=gridGrow.Rows[i];row.Tag=p;row.Cells[1].ToolTipText=p.DisplayName+"\n双击查看球员资料";RefreshGrowthDirection(row,target);
+                        var row=gridGrow.ResultRow(p,target!=null,p.DisplayName,"",ca,PaTop(pa),Math.Max(0,PaTop(pa)-ca),target==null?(object)"":target.Added,target==null?"":GrowProgress(target),target==null?"":GrowStatus(target,growOn));
+                        rows.Add(row);
+                        if (p.Uid == selectedUid) same = row;
+                        row.Cells[1].ToolTipText=p.DisplayName+"\n双击或按 Enter 查看球员资料";RefreshGrowthDirection(row,target);
                         FillGrowthRosterInfo(row,p,now);
                         row.Cells[14].Value=GrowthPlayingClubName(p);
                         if(pa<0)row.Cells[4].ToolTipText="随机区间上限，存储值 "+pa;
                     }
-                    var same=gridGrow.Rows.Cast<DataGridViewRow>().FirstOrDefault(row=>((Player)row.Tag).Uid==selectedUid);
-                    if(same!=null)gridGrow.CurrentCell=same.Cells[1];else if(gridGrow.Rows.Count>0)gridGrow.CurrentCell=gridGrow.Rows[0].Cells[1];
                 }
+                gridGrow.ReplaceResults(rows.ToArray());
+                if (rows.Count > 0) gridGrow.CurrentCell = (same ?? rows[0]).Cells[1];
             }
             finally{growFilling=false;}
             RefreshGrowCount();BindGrowthEditor();
@@ -275,7 +290,19 @@ namespace Fm24Editor
             var player=row.Tag as Player;if(player==null || growOn)return;
             if(Convert.ToBoolean(row.Cells[0].Value??false))WatchPlayer(player);
             else RemoveGrowthPlayer(player);
-            RefreshGrow();BindGrowthEditor();
+            // One tick must not reread every visible player's CA/PA. Also restore
+            // the checkbox if the identity check rejected the requested player.
+            GrowTarget target;
+            growWatch.TryGetValue(player.Person, out target);
+            growFilling = true;
+            try
+            {
+                if (fm != null) RefreshGrowthRow(row, player, target, GrowthToday());
+                else SetGrowthCell(row, 0, target != null);
+            }
+            finally { growFilling = false; }
+            RefreshGrowCount();
+            BindGrowthEditor();
             if(showGrowthQueue || onlyGrowChecked.Checked)PostGrowthFilterReload();
         }
         void WatchPlayer(Player player)
@@ -386,6 +413,9 @@ namespace Fm24Editor
         }
         void RefreshGrowCount()
         {
+            gridGrow.SetEmptyMessage(showGrowthQueue
+                ? (growWatch.Count == 0 ? "在浏览筛选中勾选球员，建立培养名单。" : "当前培养名单里没有匹配的球员。")
+                : growSquadFilter.SelectedItem == null ? "选择俱乐部，查看可培养的球员。" : "当前队伍和筛选条件下没有匹配的球员。");
             lblGrow.Text=(growOn?"成长中":"已暂停")+" · 当前显示 "+gridGrow.Rows.Count+" 人";
             btnViewGrowthQueue.Text="已选培养名单（"+growWatch.Count+"）";
             if(showGrowthQueue)
@@ -397,6 +427,7 @@ namespace Fm24Editor
             btnGrowAll.Enabled=btnGrowNone.Enabled=!growOn && fm!=null && gridGrow.Rows.Count>0;btnGrowEdit.Enabled=gridGrow.CurrentRow!=null && gridGrow.CurrentRow.Tag is Player;
             btnRemoveGrowthPlayer.Enabled=!growOn && btnGrowEdit.Enabled;
             btnGrowBatch.Enabled=CanSetGrowthBatch;
+            btnGrowFill.Enabled=!growOn && fm!=null && growWatch.Count>0 && Safety.On("ability");
             btnGrowOptimize.Enabled=!growOn && fm!=null && btnGrowEdit.Enabled && Safety.On("core") && Safety.On("ability") && Safety.On("date");
         }
         bool ValidateGrowthQueue()
@@ -708,7 +739,7 @@ namespace Fm24Editor
             scannedSaveLoads=r.SaveLoads;
             genderFilterVerified=r.GenderVerified;
             retirementManager = r.RetirementManager;
-            players = r.Players; rosterIndex=r.RosterIndex;
+            PublishPlayerDirectory(r);
             clubs = r.Clubs;RebindGrowthClubs();
             staff = r.Staff;
             foreach (var kv in r.Nations) if (!nations.ContainsKey(kv.Key)) nations[kv.Key] = kv.Value;

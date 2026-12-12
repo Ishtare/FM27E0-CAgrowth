@@ -66,7 +66,7 @@ namespace Fm24Editor
             };
             growthClubChecks.ItemCheck+=(sender,args)=>
             {
-                if(growClubFilling)return;
+                if(growDirectory.Filling)return;
                 var club=(Club)growthClubChecks.Items[args.Index];
                 if(args.NewValue==CheckState.Checked)checkedGrowthClubs[GrowthClubKey(club)]=club;
                 else checkedGrowthClubs.Remove(GrowthClubKey(club));

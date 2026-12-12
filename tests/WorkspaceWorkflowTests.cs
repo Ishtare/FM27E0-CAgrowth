@@ -85,6 +85,10 @@ namespace Fm24Editor
                 Key(edit, Keys.Enter);
                 check(submits == 2, "enter from a numeric filter's inner edit control searches");
                 Ime(name, 0x010D);
+                name.Text = "候选";
+                var escape = new KeyEventArgs(Keys.Escape);
+                typeof(FinderSearchTextBox).GetMethod("OnKeyDown", Instance).Invoke(name,new object[]{escape});
+                check(!escape.Handled && name.Text=="候选","Escape does not clear the query while the Chinese IME is composing");
                 Key(name, Keys.Enter);
                 Key(name, Keys.ProcessKey);
                 check(name.ImeActive && submits == 2, "IME composition and the IME process key do not submit a search");

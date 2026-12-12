@@ -53,14 +53,15 @@ namespace Fm24Editor
             Search.TextChanged += delegate
             {
                 string query = Search.Text.Trim();
+                var matches = ClubSearch.Matcher(query);
                 var selected = Targets.SelectedItem as Club;
                 Targets.BeginUpdate();
                 try
                 {
                     Targets.Items.Clear();
-                    if (query.Length == 0 || ClubSearch.Matches(source, query)) Targets.Items.Add(source);
+                    if (matches(source)) Targets.Items.Add(source);
                     if (PlayerNames.CanSearch(query))
-                        Targets.Items.AddRange(candidates.Where(club => ClubSearch.Matches(club, query)).Take(200).ToArray());
+                        Targets.Items.AddRange(candidates.Where(matches).Take(200).ToArray());
                     if (selected != null && Targets.Items.Contains(selected)) Targets.SelectedItem = selected;
                     else if (Targets.Items.Count > 0) Targets.SelectedIndex = 0;
                 }
