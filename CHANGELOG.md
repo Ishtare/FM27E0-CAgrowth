@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.44 (modified release, 2026-12-16)
 
 - Check the project's latest stable GitHub release in the background on startup. The update menu offers manual checks, a persistent opt-out and a browser link. The editor never downloads or runs a replacement program.
 - Add an optional -PublishGitHub switch for maintainers. Push only main and the current release tag, wait for the Windows build and check the uploaded ZIP's SHA-256 before publishing the draft.
