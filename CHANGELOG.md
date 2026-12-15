@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.43 (modified release, 2026-12-15)
 
 - Add a separate Steam profile for FM27 27.2.1+2536568. Verify the image size (0x188FF000), PE timestamp (0x6B1BD38E) and five native signatures before selecting the new object types, date, roster directory and save marker.
 - Restore condition, match sharpness, morale, injuries and fatigue after runtime checks. Verify both retirement index pairs before cancelling or postponing a pending retirement. Keep the 95% facility threshold. Individual domestic and continental registrations remain read-only on this build.
