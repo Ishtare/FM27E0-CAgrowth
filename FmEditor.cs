@@ -4503,7 +4503,9 @@ CurrentDateRva = 0x56237C8
         {
             try
             {
-                var setting=CurrencySetting.Read(File.ReadAllLines(SettingsPath),new CurrencySetting("$",1.3476));
+                var lines=File.ReadAllLines(SettingsPath);
+                autoUpdates.Checked=ReleaseUpdates.Automatic(lines);
+                var setting=CurrencySetting.Read(lines,new CurrencySetting("$",1.3476));
                 txtCur.Text=setting.Symbol;txtRate.Text=setting.Rate.ToString("R",CultureInfo.InvariantCulture);
             }
             catch { }
@@ -4511,7 +4513,7 @@ CurrentDateRva = 0x56237C8
 
         void SaveSettings()
         {
-            try {new CurrencySetting(Cur(),Rate()).Save(SettingsPath);}
+            try {new CurrencySetting(Cur(),Rate()).Save(SettingsPath,autoUpdates.Checked);}
             catch(Exception ex) {LogLine("显示货币设置无法保存："+ex.Message);}
         }
 
@@ -5709,7 +5711,9 @@ CurrentDateRva = 0x56237C8
             }
             Application.EnableVisualStyles();
             var preferences = new GrowthPreferenceStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, GrowthPreferenceStore.FileName));
-            Application.Run(new MainForm(args.Contains("--scan"), args.Contains("--calibrate"), preferences));
+            var window=new MainForm(args.Contains("--scan"), args.Contains("--calibrate"), preferences);
+            window.Shown+=delegate {window.CheckUpdatesOnStartup();};
+            Application.Run(window);
             return 0;
         }
 

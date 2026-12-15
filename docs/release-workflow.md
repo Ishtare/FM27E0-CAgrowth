@@ -1,5 +1,27 @@
 # 本地使用与发布
 
+## 一键发布到 GitHub
+
+在正式源码仓的 main 分支运行。先把本轮修改和说明提交到本地，确认工作区干净。更新当前版本的「论坛首楼文案」文件，保留第一行的当前版本号，脚本会自动换成新版本。GitHub 更新说明取自标题下一行到「【使用与反馈】」之前的内容，脚本会补上对应的 ZIP 文件名和安装提示。
+
+以 1.1.44 为例，下面的命令只演练，不联网、不生成文件。
+
+```powershell
+.\scripts\release.ps1 -Version 1.1.44 -PublishGitHub -DryRun
+```
+
+确认版本号、公开内容和清理清单后执行正式发布。
+
+```powershell
+.\scripts\release.ps1 -Version 1.1.44 -PublishGitHub
+```
+
+脚本复用本机 Git 的 GitHub 登录。仅支持项目的 HTTPS origin，需要具备推送代码、查看 Actions 和管理 Release 的权限。先完成本地测试、打包、自用更新、提交和打标签，再向 Ishtare/FM27E0-CAgrowth 推送 main 和本次标签。Windows CI 成功后创建草稿，上传分享 ZIP，核对大小及 SHA-256 后公开并设为最新正式版。
+
+联网阶段失败时，本地发版仍然有效。保留同一版 ZIP、标签和说明，在原提交上运行终端打印的重试命令。内容不同的草稿或附件不会被替换。源码目录外生成的 GitHub 说明是供复制的副本，不作为发布输入。
+
+## 仅本地发布
+
 在同一个外层目录保留三个独立目录。正式源码仓是 `FM27E0-CAgrowth-source`，日常运行程序和个人数据放在 `FM27E0-CAgrowth-local`，对外发布文件放在 `FM27E0-CAgrowth-releases`。分享时使用 releases 中已校验的 ZIP。
 
 在源码仓打开 PowerShell 后运行以下命令。

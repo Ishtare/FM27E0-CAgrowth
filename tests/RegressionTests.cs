@@ -276,6 +276,22 @@ namespace Fm24Editor
                 string currencyPath=Path.Combine(temp,"currency-settings.txt");currency=new CurrencySetting("¥",1e-9);currency.Save(currencyPath);
                 var reloaded=CurrencySetting.Read(File.ReadAllLines(currencyPath),new CurrencySetting("£",1));
                 Check(reloaded.Symbol=="¥" && reloaded.Rate==currency.Rate,"settings retain symbol and full rate precision after restart");
+                Check(ReleaseUpdates.Automatic(new[]{"symbol=¥","rate=1.3476"}),"legacy preferences support automatic checking");
+                currency.Save(currencyPath,false);
+                Check(!ReleaseUpdates.Automatic(File.ReadAllLines(currencyPath)) &&
+                    CurrencySetting.Read(File.ReadAllLines(currencyPath),currency).Rate==currency.Rate,"disable checks without losing currency settings");
+                currency.Save(currencyPath,true);
+                Check(ReleaseUpdates.Automatic(File.ReadAllLines(currencyPath)),"enable automatic checks again");
+                const string tagPrefix="https://github.com/Ishtare/FM27E0-CAgrowth/releases/tag/v";
+                Check(ReleaseUpdates.Parse(302,tagPrefix+"1.1.43")==new Version(1,1,43),"recognize a stable GitHub release");
+                Check(ReleaseUpdates.Parse(302,tagPrefix+"1.2.10")>new Version(1,2,9),"compare versions numerically");
+                Check(ReleaseUpdates.Parse(302,tagPrefix+"1.2.3")<new Version(1,3,0),"older releases do not trigger an update");
+                Check(ReleaseUpdates.Page(new Version(1,2,3))==tagPrefix+"1.2.3","release links always use the project repository");
+                foreach(string bad in new[]{null,"",tagPrefix+"1.2.3-beta",tagPrefix+"1.2.3/../download",
+                    tagPrefix+"1.2.3#test",tagPrefix+"1.2.3?redirect=1",tagPrefix+"1.2.03",tagPrefix+"1.2",
+                    tagPrefix+"1.2.3.4",tagPrefix.Replace("https:","http:")+"1.2.3",tagPrefix.Replace("Ishtare","Other")+"1.2.3"})
+                    Check(ReleaseUpdates.Parse(302,bad)==null,"reject an unknown release destination or prerelease");
+                Check(ReleaseUpdates.Parse(200,tagPrefix+"1.2.3")==null,"only inspect redirects");
                 Throws(()=>currency.Save(Path.Combine(temp,"missing-directory","settings.txt")),"saving errors are reported instead of silently succeeding");
                 using(var form=new MainForm(false,false))
                 using(var dialog=form.BuildCurrencyDialog())

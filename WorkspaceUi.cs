@@ -203,7 +203,7 @@ namespace Fm24Editor
             btnCalibrate.Text="显示货币…";StyleButton(btnCalibrate);btnCalibrate.AutoSize=true;btnCalibrate.Width=100;
             var names=new Button {Name="NameCatalogButton",Text="姓名库…",Width=90,AutoSize=true};StyleButton(names);
             names.Click+=delegate {ShowNameCatalog();};
-            var settings=FieldGroup(btnCalibrate,names);
+            var settings=FieldGroup(btnCalibrate,names,BuildUpdateMenu());
             settings.Name="HeaderSettings";
             header.Controls.Add(identity);
             header.Controls.Add(connection);

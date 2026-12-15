@@ -84,6 +84,10 @@ namespace Fm24Editor
         static void CheckHeader(Action<bool,string> check,MainForm form,bool needsWrap)
         {
             var header=Named(form,"AppHeader");
+            var updates=Named(header,"ReleaseUpdates");
+            check(updates.ContextMenuStrip!=null && updates.ContextMenuStrip.Items["AutomaticUpdateCheck"] is ToolStripMenuItem &&
+                updates.Parent.Name=="HeaderSettings" && updates.Right<=updates.Parent.ClientSize.Width,
+                "the version menu and startup update preference stay accessible");
             var groups=header.Controls.Cast<Control>().ToArray();
             CheckToolbar(check,header,"app header",groups);
             bool sameRow=groups.Max(group=>group.Top)<groups.Min(group=>group.Bottom);

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Check the project's latest stable GitHub release in the background on startup. The update menu offers manual checks, a persistent opt-out and a browser link. The editor never downloads or runs a replacement program.
+- Add an optional -PublishGitHub switch for maintainers. Push only main and the current release tag, wait for the Windows build and check the uploaded ZIP's SHA-256 before publishing the draft.
+
 ## v1.1.43 (modified release, 2026-12-15)
 
 - Add a separate Steam profile for FM27 27.2.1+2536568. Verify the image size (0x188FF000), PE timestamp (0x6B1BD38E) and five native signatures before selecting the new object types, date, roster directory and save marker.

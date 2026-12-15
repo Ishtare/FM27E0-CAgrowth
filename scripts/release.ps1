@@ -11,16 +11,21 @@ Leaves the local editor and its runtime data in place.
 .PARAMETER NoGitCommit
 Builds and packages a version from an isolated source tree. Skips the release
 commit and tag and leaves the maintained checkout at its current version.
+.PARAMETER PublishGitHub
+After local verification publish the checked ZIP and Chinese release notes to Ishtare/FM27E0-CAgrowth.
+Only runs when explicitly requested. DryRun stays offline.
 #>
 [CmdletBinding()]
 param(
     [string]$Version,
     [switch]$DryRun,
     [switch]$SkipLocalUpdate,
-    [switch]$NoGitCommit
+    [switch]$NoGitCommit,
+    [switch]$PublishGitHub
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PublishGitHub -and $NoGitCommit) { throw 'GitHub publication requires a release commit and tag.' }
 $gitExe = (Get-Command git.exe -ErrorAction Stop).Source
 $utf8 = [Text.UTF8Encoding]::new($false)
 $personalRuntimePath = '(?i)(^|/)(?:(?:growth-preferences|attribute-optimizer-presets)\.xml|[^/]*\.fm27-attribute-preset\.xml)(?:\.lock|\.[^/]+\.tmp)?(/|$)'
@@ -366,6 +371,14 @@ $shareName = "FM27E0-CAgrowth-$tag.zip"
 $exeName = "FM27E0-CAgrowth $tag.exe"
 $guideName = "使用说明-$Version.md"
 $forumName = "论坛首楼文案-$Version.txt"
+if ($PublishGitHub) {
+    if ((Invoke-ReleaseGit $source @('branch','--show-current')) -cne 'main' -or
+        (Invoke-ReleaseGit $source @('remote','get-url','--push','origin')) -cne 'https://github.com/Ishtare/FM27E0-CAgrowth.git' -or
+        'scripts/publish-github.ps1' -notin $tracked -or "论坛首楼文案-$current.txt" -notin $tracked) {
+        throw 'Require the project main, origin, publisher and tracked forum notes.'
+    }
+    Write-Output "After local release: push main and $tag, check CI and publish $shareName on GitHub."
+}
 $packageTarget = Join-Path $releases $packageName
 $shareTarget = Join-Path $releases $shareName
 $localTarget = Join-Path $local $exeName
@@ -441,8 +454,8 @@ try {
     }
     $regressionAssertions = [int]$passed.Groups[1].Value
     $assertions = $regressionAssertions + [int]$isolation.Groups[1].Value
-    if ($regressionAssertions -lt 36239 -or $assertions -lt 36285) {
-        throw 'Release requires at least 36,285 passing offline assertions, including the 36,239 core regression floor.'
+    if ($regressionAssertions -lt 36262 -or [int]$isolation.Groups[1].Value -lt 53 -or $assertions -lt 36315) {
+        throw 'Release requires at least 36,262 core and 53 release isolation assertions.'
     }
     $buildExe = Join-Path $snapshot $exeName
     Assert-ReleaseExe $buildExe $Version
@@ -503,6 +516,7 @@ try {
     $share = Join-Path $stage.FullName $shareName
     [IO.Compression.ZipFile]::CreateFromDirectory($package,$share,[IO.Compression.CompressionLevel]::Optimal,$true)
     Assert-MatchingHashes $packageHashes (Read-ZipHashes $share "$packageName/") 'Share ZIP'
+    $verifiedHash = (Get-FileHash -LiteralPath $share -Algorithm SHA256).Hash
     Write-Output 'New EXE, documentation and both ZIPs verified.'
 
     Assert-CleanCheckout $source $head
@@ -572,4 +586,9 @@ try {
             Remove-Item -LiteralPath $verifiedStage.FullName -Recurse -Force
         }
     } finally { $lock.Dispose() }
+}
+
+if ($PublishGitHub) {
+    Write-Output "Retry a failed upload with: ./scripts/publish-github.ps1 -Version $Version -ExpectedSha256 $verifiedHash"
+    & (Join-Path $PSScriptRoot 'publish-github.ps1') -Version $Version -ExpectedSha256 $verifiedHash
 }

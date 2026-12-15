@@ -60,8 +60,9 @@ namespace Fm24Editor
             double parsed;if(!TryRate(rate,out parsed))return new CurrencySetting("£",1);
             try{return new CurrencySetting(symbol,parsed);}catch{return new CurrencySetting("£",1);}
         }
-        public void Save(string path)
-        {File.WriteAllLines(path,new[]{"symbol="+Symbol,"rate="+Rate.ToString("R",CultureInfo.InvariantCulture)},Encoding.UTF8);}
+        public void Save(string path,bool automaticUpdates=true)
+        {File.WriteAllLines(path,new[]{"symbol="+Symbol,"rate="+Rate.ToString("R",CultureInfo.InvariantCulture),
+            "checkUpdates="+(automaticUpdates?"1":"0")},Encoding.UTF8);}
     }
 
     partial class MainForm
@@ -123,7 +124,7 @@ namespace Fm24Editor
                         }
                         else if(!CurrencySetting.TryRate(rate.Text,out parsed))throw new ArgumentException("请填写有效的正数换算率：每 1 英镑对应多少当前货币。");
                     }
-                    var setting=new CurrencySetting(unit,parsed);setting.Save(SettingsPath);
+                    var setting=new CurrencySetting(unit,parsed);setting.Save(SettingsPath,autoUpdates.Checked);
                     txtCur.Text=setting.Symbol;txtRate.Text=setting.Rate.ToString("R",CultureInfo.InvariantCulture);
                     RefreshCurrency();lblStatus.Text="显示设置已保存：1 £ = "+setting.Rate.ToString("G",CultureInfo.InvariantCulture)+" "+setting.Symbol+"。";
                     dlg.Close();
