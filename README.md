@@ -1,12 +1,14 @@
 # FM27E0 汉化改版 v1.1.42 完整版
 
-新版优化了大名单搜索与 CA 成长操作。球员、职员、俱乐部和赛事奖金的左侧目录搜索完整名单，每页显示 200 条。按 Ctrl+F 定位搜索框，按 Esc 清空当前输入。球员资料可以按属性名和类别一起筛选。
+本次新增 Steam FM27 27.2.1+2536568 适配。首次挂接即可识别新版引擎，恢复体能、比赛状态、士气、伤病、疲劳度和退役计划的逐项检查。请先备份存档，再按「连接详情…」中的结果选择可用功能。
+
+球员、职员、俱乐部和赛事奖金的左侧目录搜索完整名单，每页显示 200 条。按 Ctrl+F 定位搜索框，按 Esc 清空当前输入。球员资料可以按属性名和类别一起筛选。
 
 在 CA 成长页，勾选一名球员只刷新对应行，多选俱乐部时翻页或换关键词会保留已选球队。顶部显示当前连接状态，底部点「查看全文…」可展开并复制操作反馈。重新挂接会清空旧资料和勾选，保留已保存的个人培养方案与变更记录。
 
-Steam FM27 27.2.0+2531741 支持退役计划编辑。打开球员资料中的「退役计划…」，可查看日期、取消或推迟已经宣布但尚未生效的退役，也可修复旧版取消后残留的退役标记。
+Steam 27.2.0+2531741 和 27.2.1+2536568 支持退役计划编辑。打开球员资料中的「退役计划…」，可查看日期、取消或推迟已经宣布但尚未生效的退役，也可修复旧版取消后残留的退役标记。
 
-Steam FM27 27.2.0+2531741 首次挂接直接读取球员、职员和俱乐部，体能、比赛状态、士气、伤病和疲劳度通过逐项检查后可编辑。赛事报名规则须通过三份数据一致性检查，个人国内及欧战登记仅供查看。
+这两个 Steam 构建首次挂接直接读取球员、职员和俱乐部，体能、比赛状态、士气、伤病和疲劳度通过逐项检查后可编辑。赛事报名规则须通过三份数据一致性检查，个人国内及欧战登记仅供查看。
 
 v1.1.39 新增 Windows PC Game Pass 27.1.1+2511875 内置适配。该构建按独立 PE 指纹识别，挂接后以「连接详情…」的实际检查结果为准，下赛季转会预算、季票和平均票价保持只读。Game Pass 适配已通过离线验证，等待对应平台的实机反馈。
 
@@ -38,7 +40,7 @@ v1.1.29 修复俱乐部转会预算提交，并更新筛选结果、培养名单
 
 完整解压后运行程序，保留 third-party 文件夹。CA 成长支持跨俱乐部勾选和统一查看已选球员，内置姓名库支持中英文搜索。
 
-36,170 项离线断言通过。本次工作区优化已通过实机验收。[使用说明](使用说明-1.1.42.md) · [变更记录](CHANGELOG.md)
+36,170 项离线断言通过。已在 Steam 27.2.1 存档中只读核对，未在该存档执行写入或撤销。[使用说明](使用说明-1.1.42.md) · [变更记录](CHANGELOG.md)
 
 分享 ZIP 内附使用说明、对应源码、许可证、来源声明与校验清单。维护者可通过发布脚本分别管理自用 EXE 和对外发布包。[发布与演练说明](https://github.com/Ishtare/FM27E0-CAgrowth/blob/main/docs/release-workflow.md)
 
@@ -69,7 +71,7 @@ A free, open-source live editor for **Football Manager 27**. Edit your players, 
 - Change height
 - Set current, home and world reputation
 - Change international caps and goals (senior and U21)
-- View, cancel or postpone an announced retirement plan on supported builds, including Steam 27.2.0+2531741.
+- View, cancel or postpone an announced retirement plan on supported builds, including Steam 27.2.0+2531741 and 27.2.1+2536568.
 - Edit bonuses and release clauses: change amounts, add a release clause or remove one
 - Move a player to another club while its squad list has a free place (common during the season)
 - Release a player (he becomes a free agent)
@@ -130,7 +132,7 @@ A free, open-source live editor for **Football Manager 27**. Edit your players, 
 - Recognises which FM version is running and finds its way again after most game updates
 
 **Not in this version (yet)**
-- Direct editing of individual domestic and continental registration on Steam 27.2.0+2531741.
+- Direct editing of individual domestic and continental registration on Steam 27.2.0+2531741 and 27.2.1+2536568.
 - Cup prize money (round appearance money)
 
 ## How to use

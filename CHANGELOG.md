@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add a separate Steam profile for FM27 27.2.1+2536568. Verify the image size (0x188FF000), PE timestamp (0x6B1BD38E) and five native signatures before selecting the new object types, date, roster directory and save marker.
+- Restore condition, match sharpness, morale, injuries and fatigue after runtime checks. Verify both retirement index pairs before cancelling or postponing a pending retirement. Keep the 95% facility threshold. Individual domestic and continental registrations remain read-only on this build.
+- Pass 36,285 offline assertions. A read-only Steam save check confirmed cancellation and postponement previews for 38 players and all three values for 11 rules across the five major European leagues. Live writes and undo were not part of this check.
+
 ## v1.1.42 (modified release, 2026-12-13)
 
 - Search the full player, staff, club and prize directories and display 200 matches per page. Remove the old 500-result cutoff in player and staff profiles. Use Ctrl+F to focus search, Esc to clear the current input and Enter to move into the results.
