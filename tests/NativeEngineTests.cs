@@ -273,7 +273,7 @@ namespace Fm24Editor
             CurrentBuildProfile.Apply(layout);
             check(FmLayout.Groups.Contains("status") && FmLayout.Groups.Contains("injury") && FmLayout.Groups.Contains("jaded"),
                 "Steam 27.2.0 maps condition, injury and fatigue for the existing safety checks");
-            CheckSteam272Retirement(check);
+            CheckSteam272Retirement(check,layout);
             var status=FmLayout.StatusBeforePerson.Select((offset,i)=>
                 StatusValues.Decode(data.Read(Fixture.Person-offset,FmLayout.StatusSize[i]),i)).ToArray();
             check(status.SequenceEqual(new[]{9999,8000,15}) && FmLayout.JadedBeforePerson==0x2E &&
@@ -307,6 +307,46 @@ namespace Fm24Editor
             check(!coverage.CanEnable(facilities),"Steam 27.2.0 keeps the full facility group read-only below 95 percent");
         }
 
+        static void CheckSteam2721(Action<bool,string> check)
+        {
+            var layout=NativeEngineLayout.Steam2721;
+            var data=new Fixture(layout);
+            var old=new Fixture(NativeEngineLayout.Steam272);
+            check(layout.Version=="27.2.1+2536568" && layout.Channel=="Steam" &&
+                layout.ImageSize==0x188FF000 && layout.PeTimestamp==0x6B1BD38E &&
+                layout.Signatures.Select(s=>s.Rva).SequenceEqual(new ulong[]{0x16B992B,0x241055,0xC41B85,0x16885C9,0x14BA410}),
+                "Steam 27.2.1 has a separate measured build and five anchors");
+            check(!CurrentBuildProfile.Supported(layout.Version,layout.ImageSize,old.Read,Fixture.Module) &&
+                !CurrentBuildProfile.Supported(old.Layout.Version,old.Layout.ImageSize,data.Read,Fixture.Module) &&
+                NativeEngineLayout.For(old.Layout.Version,layout.ImageSize)==null &&
+                NativeEngineLayout.For(layout.Version,old.Layout.ImageSize)==null,
+                "Steam 27.2.0 and 27.2.1 cannot use each other's profiles");
+            check(layout.DirectDate==0x5884560 && layout.RetirementRoot==0x58CD820 &&
+                layout.Signatures[1].Rva+7+BitConverter.ToUInt32(layout.Signatures[1].Bytes,3)==layout.DirectDate &&
+                layout.Signatures[2].Rva+7+BitConverter.ToUInt32(layout.Signatures[2].Bytes,3)==layout.RetirementRoot,
+                "date and retirement instruction operands resolve to the selected roots");
+            CurrentBuildProfile.Apply(layout);
+            check(layout.PlayerDirectory==0x58D96C8 && layout.GameUiRoot==0x58C9870 && layout.GameUiType==0x4C96F48 &&
+                layout.Player==0x4EE6638 && layout.Person==0x4EE6B68 && layout.CoachPlayer==0x5142848 && layout.Coach==0x5142D78,
+                "the roster and save identity use the two observed player types");
+            check(FmLayout.Groups.Contains("status") && FmLayout.Groups.Contains("injury") && FmLayout.Groups.Contains("jaded") &&
+                layout.Injury==0x4E4F208 && FmLayout.JadedBeforePerson==0x2E && FmLayout.JadedRested==0 &&
+                FmLayout.StatusBeforePerson.Select((offset,i)=>StatusValues.Decode(data.Read(Fixture.Person-offset,FmLayout.StatusSize[i]),i))
+                    .SequenceEqual(new[]{9999,8000,15}),"27.2.1 maps all status fields before safety sampling");
+            var facilities=data.Facilities();
+            var valid=new ClubFacilitySnapshot(data.Read,facilities,data.Club);
+            var coverage=new FacilityCoverage();
+            for(int i=0;i<19;i++)coverage.Add(valid);
+            data.Put(Fixture.Finance+layout.CorporateFacility,new byte[]{0});
+            var incomplete=new ClubFacilitySnapshot(data.Read,facilities,data.Club);
+            coverage.Add(incomplete);
+            check(!facilities.VerifyPerField && coverage.CanEnable(facilities) && !incomplete.Fields[4].Editable,
+                "27.2.1 keeps invalid facilities read-only at 95 percent");
+            coverage.Add(incomplete);
+            check(!coverage.CanEnable(facilities),"27.2.1 blocks facilities below 95 percent");
+            CheckSteam272Retirement(check,layout);
+        }
+
         static RetirementRecord RetirementEntry(ulong address,int personIndex,DateTime date,byte marker)
         {
             var raw=new byte[24];
@@ -335,14 +375,13 @@ namespace Fm24Editor
             }
         }
 
-        static void CheckSteam272Retirement(Action<bool,string> check)
+        static void CheckSteam272Retirement(Action<bool,string> check,NativeEngineLayout layout)
         {
-            var layout=NativeEngineLayout.Steam272;
             var data=new Fixture(layout);
             int gap;
             ulong manager=CurrentBuildProfile.RetirementManager(data.Read,Fixture.Module,out gap);
             check(manager==Fixture.Retire && gap==24 && layout.RetirementHasSecondPair,
-                "Steam 27.2.0 activates the verified manager and both retirement index pairs");
+                layout.Version+" activates the verified manager and both retirement index pairs");
             var first=RetirementEntry(0x110000,42,new DateTime(2027,6,30),1);
             var later=RetirementEntry(0x111000,52,new DateTime(2028,6,30),2);
             var coachPlan=RetirementEntry(0x112000,88,new DateTime(2030,1,14),0);
@@ -418,7 +457,7 @@ namespace Fm24Editor
             var previous=CurrentBuildProfile.Active;
             try
             {
-                foreach(var layout in new[]{NativeEngineLayout.Legacy,NativeEngineLayout.Update271,NativeEngineLayout.GamePass271,NativeEngineLayout.Steam2711,NativeEngineLayout.GamePass2711,NativeEngineLayout.Steam272})
+                foreach(var layout in new[]{NativeEngineLayout.Legacy,NativeEngineLayout.Update271,NativeEngineLayout.GamePass271,NativeEngineLayout.Steam2711,NativeEngineLayout.GamePass2711,NativeEngineLayout.Steam272,NativeEngineLayout.Steam2721})
                 {
                     var data=new Fixture(layout);CurrentBuildProfile.Apply(layout);
                     check(CurrentBuildProfile.Supported(layout.Version,layout.ImageSize,data.Read,Fixture.Module),"exact engine proof selects "+layout.Version);
@@ -482,7 +521,7 @@ namespace Fm24Editor
                     check(facility.Fields[0].Editable && facility.Fields[4].Status==FacilityStatus.Zero,"new layout preserves per-field read-only facility handling");
                     var eligibility=PlayerEligibilitySnapshot.Capture(data.Read,Fixture.Module,data.Player);var nonEu=eligibility.Plan(data.Read,true,null,false);
                     check(eligibility.Italian && eligibility.ItalyNonEu && nonEu.Count==1 && nonEu[0].After[0]==0xA5,"same-season non-EU repair preserves other player flags");
-                    if(layout==NativeEngineLayout.Steam2711 || layout==NativeEngineLayout.GamePass2711 || layout==NativeEngineLayout.Steam272)
+                    if(layout==NativeEngineLayout.Steam2711 || layout==NativeEngineLayout.GamePass2711 || layout==NativeEngineLayout.Steam272 || layout==NativeEngineLayout.Steam2721)
                         check(!layout.PlayerRegistrationEditing && Reject(()=>eligibility.Plan(data.Read,false,8,true)) &&
                             Reject(()=>eligibility.Plan(data.Read,false,0,true)),
                             layout.Channel+" "+layout.Version+" exposes Italian flag edits while unverified individual registration edits are blocked");
@@ -508,6 +547,8 @@ namespace Fm24Editor
                 EligibilityTests.RunSelectedBuildRules(check);
                 FinanceCalibrationCases(check);
                 CheckSteam272(check);
+                EligibilityTests.RunSelectedBuildRules(check);
+                CheckSteam2721(check);
                 EligibilityTests.RunSelectedBuildRules(check);
                 CurrentBuildProfile.Reset();check(EligibilityLayout.ClubVt==NativeEngineLayout.Legacy.Club,"resetting a connection clears the new build's global layout");
             }

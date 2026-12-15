@@ -96,7 +96,22 @@ namespace Fm24Editor
             new NativeEngineSignature(0x14B9FD0,0x0F,0xB6,0x81,0xAD,0x08,0,0,0xC3))
             { RetirementHasSecondPair = true };
 
-        static readonly NativeEngineLayout[] Layouts={Legacy,Update271,GamePass271,Steam2711,GamePass2711,Steam272};
+        // Steam 27.2.1: PE, type descriptors and instruction bytes from game_plugin.dll.
+        // The loaded save confirms the UI marker, player directory and both retirement index pairs.
+        public static readonly NativeEngineLayout Steam2721=new NativeEngineLayout("27.2.1+2536568",0x188FF000,
+            new ulong[]{0x4EE6B68,0x4EE6638,0x5142D78,0x5142848,0x4F49EA8,0x4E7CFE8,0x4CB6E48,
+                0x4E97948,0x4EAFAF8,0x4EAF628,0x4E9E6B8,0x4FA3E78,0x4FAF128,0x4E9CE88,
+                0x4E9D308,0x4E9F578,0x4EA97B8,0x4F8BD88,0x4F8E4C8,0x4F85D08,0x4E4F208},
+            0,0,0x5884560,0x58CD820,0x5093560,0x5093578,0x16B992B,
+            "Steam",0x6B1BD38E,0x8AD,0x58D96C8,0x58C9870,0x4C96F48,false,
+            new NativeEngineSignature(0x16B992B,0xF6,0x81,0x78,0x02,0,0,8),
+            new NativeEngineSignature(0x241055,0x48,0x8D,0x0D,0x04,0x35,0x64,0x05,0x4C,0x89,0xE2,0xE8,0x9C,0x84,0x4F,0x01),
+            new NativeEngineSignature(0xC41B85,0x48,0x89,0x35,0x94,0xBC,0xC8,0x04),
+            new NativeEngineSignature(0x16885C9,0xC7,0x86,0x58,0x02,0,0,0x10,0x27,0x06,0xFF,0x66,0xC7,0x86,0x5C,0x02,0,0,0x10,0x27),
+            new NativeEngineSignature(0x14BA410,0x0F,0xB6,0x81,0xAD,0x08,0,0,0xC3))
+            { RetirementHasSecondPair = true };
+
+        static readonly NativeEngineLayout[] Layouts={Legacy,Update271,GamePass271,Steam2711,GamePass2711,Steam272,Steam2721};
         public static NativeEngineLayout For(string version,ulong size)
         {return Layouts.FirstOrDefault(p=>p.Version==version && p.ImageSize==size);}
         public static bool KnownVersion(string version){return Layouts.Any(layout=>layout.Version==version);}
