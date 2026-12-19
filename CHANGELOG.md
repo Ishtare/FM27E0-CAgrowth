@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.46 (modified release, 2026-12-19)
 
 - Locate the current manager's club in club management, squad and CA growth after a scan on verified Steam 27.2.0 and 27.2.1 builds. The home-club shortcut rechecks the manager and save without changing the growth queue.
 - On these builds, if fewer than 95% of clubs pass all five facility checks together, check each facility category separately at 95% with at least 100 sampled clubs. Keep invalid fields read-only and verify ownership again before applying or undoing an edit.
