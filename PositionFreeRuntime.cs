@@ -119,7 +119,7 @@ namespace Fm24Editor
             catch(Exception e){State="未核实补丁："+e.Message;}
         }
         internal bool Recent(FmProcess fm){return process==fm && age.ElapsedMilliseconds<1000;}
-        static readonly Regex timestamp=new Regex(@"^\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\] ");
+        static readonly Regex timestamp=new Regex(@"^\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\] ");
         static readonly Regex mode=new Regex(@"\bmode=(full|mild|custom \d+|off|observe),?\s+scope=(global|human_club)\b");
         internal static string ConfirmedMode(string tail,DateTime startUtc,ulong module)
         {
