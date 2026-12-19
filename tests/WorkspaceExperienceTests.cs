@@ -13,6 +13,7 @@ namespace Fm24Editor
             using (var form = new MainForm(false, false))
             {
                 form.freezeTimer.Stop();
+                form.CheckNamePaste(check);
                 form.CheckDirectoryNavigation(check);
                 form.CheckWorkspaceFilters(check);
                 form.CheckDetachedViews(check);

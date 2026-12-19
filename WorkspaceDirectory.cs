@@ -35,15 +35,17 @@ namespace Fm24Editor
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             Padding = new Padding(0, 0, 0, 8);
             Margin = Padding.Empty;
-            ColumnCount = 2;
+            var person=input as PlayerNameBox;
+            ColumnCount = person==null?2:3;
             RowCount = 3;
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            if(person!=null)ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             for (int i = 0; i < 3; i++) RowStyles.Add(new RowStyle(SizeType.AutoSize));
             caption = new Label { Name = name + "Count", Text = title + "   Ctrl+F", AutoSize = true,
                 ForeColor = MainForm.UiMuted, Margin = new Padding(0, 3, 0, 5), UseMnemonic = false };
             Controls.Add(caption, 0, 0);
-            SetColumnSpan(caption, 2);
+            SetColumnSpan(caption, ColumnCount);
             input.Name = name + "Query";
             input.AccessibleName = title + "（Ctrl+F）";
             input.Margin = Padding.Empty;
@@ -55,7 +57,14 @@ namespace Fm24Editor
             clear.Enabled = false;
             clear.Click += delegate { input.Clear(); input.Focus(); };
             Controls.Add(input, 0, 1);
-            Controls.Add(clear, 1, 1);
+            if(person!=null)
+            {
+                var paste=SmallButton(name+"Paste","粘贴","粘贴姓名或 UID，替换当前搜索");
+                paste.Margin=new Padding(3,0,0,0);
+                paste.Click+=delegate {person.Focus();person.PasteName(true);};
+                Controls.Add(paste,1,1);
+            }
+            Controls.Add(clear, ColumnCount-1, 1);
             pages = new TableLayoutPanel { Name = name + "Paging", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Top, ColumnCount = 3, RowCount = 1, Margin = new Padding(0, 4, 0, 0), Visible = false };
             pages.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -69,7 +78,7 @@ namespace Fm24Editor
             pages.Controls.Add(range, 1, 0);
             pages.Controls.Add(next, 2, 0);
             Controls.Add(pages, 0, 2);
-            SetColumnSpan(pages, 2);
+            SetColumnSpan(pages, ColumnCount);
             previous.Click += delegate { MovePage(-1); };
             next.Click += delegate { MovePage(1); };
             input.TextChanged += delegate
@@ -225,8 +234,8 @@ namespace Fm24Editor
 
         void OpenSquadSelection()
         {
-            var row = lstSquad.SelectedItem as SquadRow;
-            if (row != null) OpenPlayerProfile(row.P);
+            var row = SelectedSquadRow();
+            if (row != null && CheckFinderSave()) OpenPlayerProfile(row.Player);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -251,8 +260,8 @@ namespace Fm24Editor
                 case 0: return txtPlayerSearch;
                 case 1: return txtStaffSearch;
                 case 2: return txtClubSearch;
-                case 3: return txtSquadClubSearch;
-                case 4: return showGrowthQueue || gridGrow.ContainsFocus ? txtGrowPlayerSearch : txtGrowClubSearch;
+                case 3: return lstSquad.ContainsFocus || squadQuery.ContainsFocus ? squadQuery : txtSquadClubSearch;
+                case 4: return showGrowthQueue || gridGrow.ContainsFocus || txtGrowPlayerSearch.ContainsFocus ? txtGrowPlayerSearch : txtGrowClubSearch;
                 case 5: return fName;
                 case 6: return sfName;
                 case 7:

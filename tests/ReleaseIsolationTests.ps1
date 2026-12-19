@@ -129,6 +129,8 @@ try {
 
     $index = 0
     foreach ($relative in @('attribute-optimizer-presets.xml','attribute-optimizer-presets.xml.lock',
+        'scout-workbench.xml','scout-workbench.xml.lock','nested/scout-workbench.xml.abc.tmp',
+        'scout-workspaces/_career.xml','scout-workspaces/_career.xml.lock','nested/scout-workspaces/_other.xml.abc.tmp',
         'attribute-optimizer-presets.xml.abcd.tmp','nested/example.fm27-attribute-preset.xml',
         'nested/example.fm27-attribute-preset.xml.abcd.tmp','nested/EXAMPLE.FM27-ATTRIBUTE-PRESET.XML.lock',
         'growth-preferences.xml','growth-preferences.xml.lock','growth-preferences.xml.abcd.tmp')) {

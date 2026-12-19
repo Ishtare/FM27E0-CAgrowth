@@ -112,8 +112,9 @@ namespace Fm24Editor
             picker.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,65));
             picker.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             picker.Controls.Add(new Label{Text="当前球员",AutoSize=true,Anchor=AnchorStyles.Left},0,0);
-            var search=new TextBox{Name="RegistrationPlayerSearch",Dock=DockStyle.Fill,Enabled=supported};
+            var search=new PlayerNameBox{Name="RegistrationPlayerSearch",Dock=DockStyle.Fill,Enabled=supported};
             var playerChoice=new ComboBox{Name="RegistrationPlayer",Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,Enabled=supported,DropDownWidth=500};
+            search.BindResultList(playerChoice);
             var read=new Button{Name="RegistrationPlayerReload",Text="重新读取",AutoSize=true,Enabled=supported};
             StyleButton(read);picker.Controls.Add(search,1,0);picker.Controls.Add(playerChoice,2,0);picker.Controls.Add(read,3,0);
             var tabs=new TabControl{Name="RegistrationScopeTabs",Dock=DockStyle.Fill};var personal=new TabPage("球员当季资格"){Name="PersonalEligibilityPage",Padding=new Padding(8)};var league=new TabPage("赛事名额与培养"){Name="CompetitionEligibilityPage",Padding=new Padding(8)};tabs.TabPages.Add(personal);tabs.TabPages.Add(league);

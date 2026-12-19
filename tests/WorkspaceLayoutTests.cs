@@ -532,6 +532,8 @@ namespace Fm24Editor
                     var directory=Named(tabs.SelectedTab,"PlayerDirectory");
                     CheckContained(check,directory,"player query "+size,Named(directory,"PlayerQuery"),
                         Named(directory,"PlayerClear"),Named(directory,"PlayerCount"));
+                    CheckContained(check,directory,"paste and clear "+size,Named(directory,"PlayerQuery"),
+                        Named(directory,"PlayerPaste"),Named(directory,"PlayerClear"),Named(directory,"PlayerCount"));
                     var attributeBounds=InParent(attributes,attributeSplit);
                     var positionBounds=InParent(positions,attributeSplit);
                     check(toolbar.Parent==attributeSplit.Parent && toolbar.Bottom<=attributeSplit.Top &&
@@ -577,6 +579,15 @@ namespace Fm24Editor
 
                     SelectPage(tabs,3);
                     CheckSearchGap(check,form,"txtSquadClubSearch","lstSquadClubs");
+                    var squadTools=Named(form,"SquadTools");
+                    CheckToolbar(check,squadTools,"squad tools "+size,squadTools.Controls.Cast<Control>().ToArray());
+                    var squadBody=Named(form,"SquadBody");
+                    check(squadBody.Height>100 && squadBody.Top>=squadTools.Bottom,"squad roster retains usable height "+size);
+                    var roster=Named(form,"SquadRoster");
+                    var summary=Named(form,"SquadOverview");
+                    check(squadBody.ClientRectangle.Contains(roster.Bounds) && roster.Width>280 &&
+                        (roster.Width==squadBody.ClientSize.Width || roster.Right<=summary.Left),
+                        "squad overview neither clips nor overlaps the list "+size);
 
                     SelectPage(tabs,7);
                     SelectPage(scopes,0);

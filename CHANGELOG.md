@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Replace the squad list with a sortable, searchable roster and a player overview. Compare two players by role, bookmark candidates, save filter presets and add checked players to the growth roster.
+- Add read-only depth charts and pitch views for six formations, with contract expiry and loan lists. Squad-wide actions are hidden while filtering or checking individual players.
+- Keep notes, shortlists and manual growth snapshots in local workspaces. Compare CA, PA and attributes across game dates. Exclude personal workspaces from source and player archives.
+- Fix player name pasting across searches and name fields. Accept bilingual search labels, UID and copied table rows, with keyboard paste from linked result lists.
+
 ## v1.1.44 (modified release, 2026-12-16)
 
 - Check the project's latest stable GitHub release in the background on startup. The update menu offers manual checks, a persistent opt-out and a browser link. The editor never downloads or runs a replacement program.

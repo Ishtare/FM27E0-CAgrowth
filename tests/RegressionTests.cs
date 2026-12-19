@@ -377,6 +377,7 @@ namespace Fm24Editor
                 PerformanceMaintenanceTests.Run(Check);
                 WorkspaceLayoutTests.Run(Check);
                 MainForm.CheckWorkspaceExperience(Check);
+                MainForm.CheckScoutWorkbench(Check);
                 StaffTransferTests.Run(Check);
                 Console.WriteLine("PASS: "+assertions+" assertions; patched club discovery, cross-club queues, squads/loans, names and guarded editing/undo.");return 0;
             }

@@ -14,7 +14,7 @@ namespace Fm24Editor
         // Advance the watched players by elapsed game days. Focused growth and attribute
         // ceilings use guarded edits and record each transaction for undo.
 
-        readonly TextBox txtGrowPlayerSearch=new FinderSearchTextBox{Name="GrowthPlayerSearch",Width=190};
+        readonly PlayerNameBox txtGrowPlayerSearch=new PlayerNameBox{Name="GrowthPlayerSearch",Width=190};
         readonly CheckBox onlyGrowChecked=new CheckBox{Name="GrowthOnlyChecked",Text="仅看已勾选",AutoSize=true,Margin=new Padding(0,8,8,0)};
         readonly CheckBox growDetailed=new CheckBox{Name="GrowthDetailedColumns",Text="详细列",AutoSize=true};
         readonly Button btnGrowAll=new Button{Name="GrowthSelectVisible",Text="勾选当前筛选结果",AutoSize=true};
@@ -137,6 +137,7 @@ namespace Fm24Editor
             ConnectGrowthEditor(growEditor);
             cmbGrowSpeed.SelectedIndexChanged+=delegate{RefreshGrowthMultipliers();};
             lstGrowClubs.SelectedIndexChanged+=delegate{if(!growDirectory.Filling && !growthMultiClub.Checked){RebuildGrowthScopes();LoadGrow();}};
+            txtGrowPlayerSearch.BindResultList(gridGrow);
             txtGrowPlayerSearch.TextChanged+=delegate{if(!switchingGrowthView)LoadGrow();};
             onlyGrowChecked.CheckedChanged+=delegate{if(!showGrowthQueue)LoadGrow();};
             growDetailed.CheckedChanged+=delegate{UpdateGrowthColumns();};

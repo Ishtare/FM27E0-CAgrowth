@@ -1935,7 +1935,7 @@ CurrentDateRva = 0x56237C8
         Label lblStoredPounds = new Label { AutoSize = true, MaximumSize = new Size(470, 0), ForeColor = UiMuted };
         List<KeyValuePair<Label, string>> curLabels = new List<KeyValuePair<Label, string>>();
 
-        TextBox txtPlayerSearch = NewSearchBox();
+        PlayerNameBox txtPlayerSearch = new PlayerNameBox { BorderStyle=BorderStyle.FixedSingle, Font=UiFont };
         ListBox lstPlayers = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
         WorkspaceGrid gridAttrs = NewGrid();
         WorkspaceGrid gridPos = NewGrid();
@@ -1991,7 +1991,7 @@ CurrentDateRva = 0x56237C8
         SplitContainer splitPlayers, splitAttrs, splitClubs, splitPrize;
         TextBox txtSquadClubSearch = NewSearchBox();
         ListBox lstSquadClubs = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
-        ListBox lstSquad = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+        readonly ScoutList lstSquad = new ScoutList { Name = "SquadRoster" };
         Label lblSquad = new Label { Dock = DockStyle.Top, Height = 24, Font = new Font(SystemFonts.DefaultFont.FontFamily, 10, FontStyle.Bold) };
         SplitContainer splitSquad;
 
@@ -2095,7 +2095,7 @@ CurrentDateRva = 0x56237C8
             tabs.TabPages.Add(BuildLogTab());
             freezeTimer.Tick += delegate
             {
-                if (gridFind.Rows.Count != 0 || gridStaffFind.Rows.Count != 0) CheckFinderSave();
+                if (gridFind.Rows.Count != 0 || gridStaffFind.Rows.Count != 0 || squadRows.Count != 0 || careerTitle!=null) CheckFinderSave();
                 FreezeTick();
                 GrowTick();
             };
@@ -2153,6 +2153,7 @@ CurrentDateRva = 0x56237C8
                 LayoutGrowthWorkspace();
                 SetInitialSplitter(splitPrize,380);
                 SetHint(txtSquadClubSearch, ClubSearch.Cue);
+                SetHint(squadQuery, "姓名或 UID");
                 SetInitialSplitter(splitAttrs,Math.Max(200,splitAttrs.Width-290),0.64);
                 Zh.Tree(this);
             };
@@ -2186,6 +2187,7 @@ CurrentDateRva = 0x56237C8
             var split = splitPlayers = new SplitContainer { Dock = DockStyle.Fill };
             split.Panel1.Controls.Add(lstPlayers);
             playerDirectory = new DirectoryBar("Player", "球员", txtPlayerSearch, () => lstPlayers, FilterPlayers);
+            txtPlayerSearch.BindResultList(lstPlayers);
             split.Panel1.Controls.Add(playerDirectory);
 
             gridAttrs.Columns.Add("attr", "属性");
@@ -2305,14 +2307,18 @@ CurrentDateRva = 0x56237C8
             };
             BuildSquadActions(buttons,btnHealAll,btnMaxAll,btnFresh,btnFreezeAll);
             btnRefreshSquad.Click+=delegate{RefreshLocalClub(lstSquadClubs.SelectedItem as Club);};
-            split.Panel2.Controls.Add(lstSquad);
+            BuildSquadWorkbench(split.Panel2,buttons);
             split.Panel2.Controls.Add(buttons);
             WrapDockedLabel(lblSquad);
             split.Panel2.Controls.Add(lblSquad);
             page.Controls.Add(split);
 
             lstSquadClubs.SelectedIndexChanged += delegate { if(!squadDirectory.Filling){LoadSquad();UpdateRosterRefreshButtons();} };
-            lstSquad.DoubleClick += delegate { OpenSquadSelection(); };
+            lstSquad.MouseDoubleClick += (sender,e) =>
+            {
+                var hit=lstSquad.HitTest(e.Location);
+                if(hit.Item!=null && hit.Location!=ListViewHitTestLocations.StateImage) OpenSquadSelection();
+            };
             lstSquad.KeyDown += (sender, e) =>
             {
                 if (e.KeyData != Keys.Enter) return;
@@ -2337,12 +2343,6 @@ CurrentDateRva = 0x56237C8
                 lblStatus.Text = done + " 名球员属性已拉满，在 FM 中推进一天后查看。";
             };
             return page;
-        }
-
-        class SquadRow
-        {
-            public Player P; public int Injuries; public string Loan;
-            public override string ToString() { return P.DisplayName + (Loan=="租入"?"   [租入]":"") + (Injuries > 0 ? "   [受伤]" : ""); }
         }
 
         List<Player> SquadPlayers()
@@ -2372,15 +2372,8 @@ CurrentDateRva = 0x56237C8
             if(RosterPageHidden(squadPage)){squadRosterDirty=true;return;}
             squadRosterDirty=false;
             var squad = SquadPlayers();
-            var selected=lstSquad.SelectedItem as SquadRow;
             var c = lstSquadClubs.SelectedItem as Club;
-            lstSquad.BeginUpdate();
-            lstSquad.Items.Clear();
-            foreach (var p in squad.OrderBy(x => x.Name))
-                lstSquad.Items.Add(new SquadRow { P=p, Injuries=InjuryCount(p), Loan=GrowthRosterView.LoanLabel(p,c.Addr) });
-            if(selected!=null)lstSquad.SelectedItem=lstSquad.Items.Cast<SquadRow>().FirstOrDefault(row=>row.P.Uid==selected.P.Uid);
-            lstSquad.EndUpdate();
-            lblSquad.Text = c == null ? "" : c.Name + ": " + squad.Count + " 名球员，" + lstSquad.Items.Cast<SquadRow>().Count(r => r.Injuries > 0) + " 人受伤（双击球员编辑）";
+            BindSquadWorkbench(c,squad);
         }
 
         bool MaxAttributes(Player p)
@@ -2555,6 +2548,8 @@ CurrentDateRva = 0x56237C8
             OrganizeFinderToolbar(bar,btn,gridFind,lblFind);
             btn.Click += delegate { RunFinder(btn); };
             AddFinderOpenButton<Player>(bar,btn,gridFind,"OpenPlayerFinderResult",OpenPlayerProfile);
+            AddScoutTools(bar,btn);
+            fName.BindResultList(gridFind);
             AddFinderAgeActions(bar, btn, gridFind, false);
             return page;
         }
@@ -2562,7 +2557,7 @@ CurrentDateRva = 0x56237C8
         // Negative PA is FM's random range: -n means 2n-30 to 2n (e.g. -95 = 160-190), settled when the game starts
         static int PaTop(int pa) { return pa > 0 ? pa : Math.Min(200, -2 * pa); }
 
-        TextBox fName = new FinderSearchTextBox { Width = 155 };
+        PlayerNameBox fName = new PlayerNameBox { Width = 155 };
         class FindRow { public Player P; public int? Age; public int Ca, Pa, Wage; public string Club, Nation, Pos, Ends; public bool Listed; }
 
         void RunFinder(Button btn)
@@ -2783,6 +2778,7 @@ CurrentDateRva = 0x56237C8
             }
             if(!btnScan.Enabled)return;
             attachmentSession++;
+            SelectCareer(null);
             btnScan.Enabled = false;
             SetConnectionState("扫描中", FeedbackKind.Information, true);
             btnStaffMove.Enabled = false;
@@ -3355,7 +3351,7 @@ CurrentDateRva = 0x56237C8
             var t = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, Height = 412, TabIndex = 0 };
             Func<Dictionary<string, ulong>, string, TextBox> nameBox = (dict, cur) =>
             {
-                var tb = new TextBox { Width = 300, Text = cur ?? "", AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.CustomSource };
+                var tb = new PlayerNameBox(false) { Width = 300, Text = cur ?? "", AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.CustomSource };
                 var src = new AutoCompleteStringCollection(); src.AddRange(dict.Keys.ToArray()); tb.AutoCompleteCustomSource = src; return tb;
             };
             var first = nameBox(firstNames, fm.ReadNameEntry(oFirst));
@@ -3607,7 +3603,7 @@ CurrentDateRva = 0x56237C8
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(10), AutoScroll = true };
             Func<Dictionary<string, ulong>, TextBox> nameBox = dict =>
             {
-                var tb = new TextBox { Width = 300, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.CustomSource };
+                var tb = new PlayerNameBox(false) { Width = 300, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.CustomSource };
                 var src = new AutoCompleteStringCollection(); src.AddRange(dict.Keys.ToArray()); tb.AutoCompleteCustomSource = src; return tb;
             };
             var first = nameBox(firstNames); var last = nameBox(lastNames); var common = nameBox(commonNames);
@@ -3761,8 +3757,9 @@ CurrentDateRva = 0x56237C8
             var p = loadedPlayer; if (p == null || fm == null) return;
             var f = new Form { Width = 520, Height = 520, MaximizeBox = false };
             StyleWorkspaceDialog(f,"交换球员 · "+p.DisplayName);
-            var search = new TextBox { Dock = DockStyle.Top };
             var list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+            var search = PlayerNameBox.ResultSearch(list,"SwapPlayerSearch");
+            search.Dock = DockStyle.Top;
             var info = new Label { Dock = DockStyle.Bottom, Height = 64, Padding = new Padding(4),
                 Text = p.DisplayName + " (" + ClubNameOf(p.Club) + "）将与所选球员互换球队。" +
                        "双方保留原合同（工资、期限和条款）。修改可以从「变更记录」撤销。" };

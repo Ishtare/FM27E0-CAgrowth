@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace Fm24Editor
 {
-    sealed class FinderSearchTextBox : TextBox
+    class FinderSearchTextBox : TextBox
     {
         const int ImeStartComposition = 0x010D, ImeEndComposition = 0x010E, ImeNotify = 0x0282;
         const int CloseCandidate = 4, OpenCandidate = 5;

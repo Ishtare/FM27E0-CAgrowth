@@ -253,6 +253,8 @@ namespace Fm24Editor
                 var choice = (ComboBox)dialog.Controls.Find("RebuildPrimaryPosition", true).Single();
                 check(choice.SelectedIndex == primary, "the localized rebuild dialog opens with ST selected");
                 var table = dialog.Controls.OfType<TableLayoutPanel>().Single();
+                for(int i=0;i<3;i++)
+                    TestPasteRoute(check,(PlayerNameBox)table.GetControlFromPosition(1,i),"new player name "+i,false);
                 table.GetControlFromPosition(1, 0).Text = "Boundary";
                 table.GetControlFromPosition(1, 1).Text = "Rebuilt";
                 table.GetControlFromPosition(1, 3).Text = "2000-02-29";

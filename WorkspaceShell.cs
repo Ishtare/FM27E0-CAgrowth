@@ -153,7 +153,7 @@ namespace Fm24Editor
             FilterStaff();
             FilterClubs();
             FilterPrizes();
-            lstSquad.Items.Clear();
+            ResetSquadWorkbench();
             lblSquad.Text = "";
             FilterSquadClubs();
 

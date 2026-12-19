@@ -4,6 +4,10 @@
 /growth-preferences.xml
 /growth-preferences.xml.lock
 /growth-preferences.xml.*.tmp
+scout-workbench.xml
+scout-workspaces/
+scout-workbench.xml.lock
+scout-workbench.xml.*.tmp
 attribute-optimizer-presets.xml
 attribute-optimizer-presets.xml.lock
 attribute-optimizer-presets.xml.*.tmp

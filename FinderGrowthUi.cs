@@ -10,6 +10,11 @@ namespace Fm24Editor
         void AddFinderPlayersToGrowth()
         {
             var selected = CheckedFinderRows(gridFind, false).Select(row => (Player)row.Tag).ToArray();
+            AddPlayersToGrowth(selected);
+        }
+
+        void AddPlayersToGrowth(Player[] selected)
+        {
             if (selected.Length == 0) return;
             var attached = fm;
             var save = scannedSaveLoads;

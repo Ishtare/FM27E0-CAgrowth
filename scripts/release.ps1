@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 if ($PublishGitHub -and $NoGitCommit) { throw 'GitHub publication requires a release commit and tag.' }
 $gitExe = (Get-Command git.exe -ErrorAction Stop).Source
 $utf8 = [Text.UTF8Encoding]::new($false)
-$personalRuntimePath = '(?i)(^|/)(?:(?:growth-preferences|attribute-optimizer-presets)\.xml|[^/]*\.fm27-attribute-preset\.xml)(?:\.lock|\.[^/]+\.tmp)?(/|$)'
+$personalRuntimePath = '(?i)(^|/)(?:scout-workspaces|(?:growth-preferences|attribute-optimizer-presets|scout-workbench)\.xml|[^/]*\.fm27-attribute-preset\.xml)(?:\.lock|\.[^/]+\.tmp)?(/|$)'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Invoke-ReleaseGit([string]$Directory,[string[]]$Arguments) {

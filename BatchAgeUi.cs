@@ -141,6 +141,8 @@ namespace Fm24Editor
         {
             if (!scannedSaveLoads.HasValue || scannedSaveLoads == observedSaveLoads) return true;
             SetConnectionState(observedSaveLoads.HasValue ? "存档变化，请重连" : "存档待核对", FeedbackKind.ReadOnly);
+            SelectCareer(null);
+            ResetSquadWorkbench();
             gridFind.UpdateRows(() => gridFind.Rows.Clear());
             InvalidateStaffFinderResults();
             lblFind.Text = lblStaffFind.Text = "存档已切换或正在载入。请重新挂接并搜索名单。";
@@ -203,6 +205,7 @@ namespace Fm24Editor
                     if (marked) checkedVisible++;
                 }
                 bool ready = search.Enabled && btnScan.Enabled;
+                if (!staffFinder) UpdateScoutTools(ready,checkedVisible);
                 string label = "统一设置年龄…（" + checkedVisible + "）";
                 if (set.Text != label) set.Text = label;
                 set.Enabled = ready && CanEditFinderAge() && checkedVisible > 0;

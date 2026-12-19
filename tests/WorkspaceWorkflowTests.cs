@@ -106,6 +106,17 @@ namespace Fm24Editor
                 search.Enabled = false;
                 Key(name, Keys.Enter);
                 check(submits == 3, "an in-progress search ignores repeated Enter");
+                search.Enabled=true;
+                using(var playerName=new PlayerNameBox())
+                {
+                    group.Controls.Add(playerName);
+                    Ime(playerName,0x010D);
+                    Key(playerName,Keys.Enter);
+                    check(submits==3,"player name IME candidate confirmation does not submit");
+                    Ime(playerName,0x010E);
+                    Key(playerName,Keys.Enter);
+                    check(submits==4,"player name Enter searches after composition");
+                }
             }
         }
 
