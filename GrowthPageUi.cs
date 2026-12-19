@@ -90,7 +90,7 @@ namespace Fm24Editor
             splitGrow.Panel1.Controls.Add(growthMultiClub);
             growDirectory = new DirectoryBar("GrowthClub", "俱乐部", txtGrowClubSearch,
                 () => growthMultiClub.Checked ? (ListBox)growthClubChecks : lstGrowClubs,
-                FilterGrowthDirectory);
+                FilterGrowthDirectory, LocateManagedClub);
             splitGrow.Panel1.Controls.Add(growDirectory);
             var views=BuildGrowthViewBar();ConnectGrowthClubBrowser();
             growContent=new SplitContainer{Name="GrowthContent",Dock=DockStyle.Fill,Size=new Size(900,500),SplitterWidth=5,
@@ -612,6 +612,8 @@ namespace Fm24Editor
             RebuildGrowthLimitSchedule();
             SetGrowControlsLocked(true);
             string limits=growthLimitTargets.Length>0?"，"+growthLimitTargets.Length+" 人启用属性上限":"";
+            int patched=growWatch.Values.Count(t=>!t.Done && t.Focus!=null && t.Focus.BillingCap>0);
+            if(patched>0)limits+="，"+patched+" 人按补丁计费";
             int custom=growWatch.Values.Count(t=>!t.Done && t.Options.CaGrowthMultiplierOverride.HasValue);
             string rates="全局倍率 "+GrowGear()+"x"+(custom>0?"，"+custom+" 人使用自定义倍率":"");
             LogLine("CA 成长已开启：" + n + " 名球员，" + (growWatch.Values.Any(t => t.UseFocus) ? "按各球员培养设置" : "仅加速成长（系统自动分配属性）") + "，"+rates+"，各球员独立计算时长，上限为 PA"+limits);

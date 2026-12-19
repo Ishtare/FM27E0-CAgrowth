@@ -23,6 +23,13 @@ namespace Fm24Editor
                     "，累计预算上限 "+allocation.RecommendationLimit+"。"
                 :focus.CustomSelection?"主要培养与低值补强共用预算，按实际位置核对估算 RCA。":"定向成长保留其余属性的现值。";
             if(!focus.CustomSelection)budget+="先补蓝 15、绿 14、白 11，再补蓝 17、绿 15。";
+            budget+="\n"+frame.Billing.Status;
+            if(frame.Billing.Cap>0)
+            {
+                var price=new AllocationAbility(frame.Positions,frame.Billing.Cap);
+                budget+="    原版 RCA "+price.Standard.Estimate(frame.Attributes)+" → "+price.Standard.Estimate(allocation.After)+
+                    "    补丁 RCA "+price.Estimate(frame.Attributes)+" → "+price.Estimate(allocation.After);
+            }
             var note=new Label{Name="GrowthPreviewBudget",Dock=DockStyle.Top,Padding=new Padding(4),UseMnemonic=false,ForeColor=UiMuted,
                 Text="方案："+(focus.CustomSelection?"自选 "+targets.Length+" 项属性":focus.Profile.Name)+"；CA "+frame.Ca+" → "+frame.Cap+"。\n"+
                 (hasRoom?"下表为达到 PA 时的估算最终值。":"当前 CA 已达 PA。")+"\n"+budget+"\n"+

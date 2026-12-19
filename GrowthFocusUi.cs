@@ -183,7 +183,8 @@ namespace Fm24Editor
                     if(!Safety.On("core") || !Safety.On("date"))throw new InvalidOperationException("属性或游戏日期尚未通过检查。");
                     var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,target.P,PlayerGuards(target.P));
                     target.StartCa=frame.Ca;target.Cap=frame.Cap;
-                    target.Focus=target.Options.CreateState(frame.Positions,frame.Attributes,frame.Ca,GrowthSupportPlanner.Age(target.P.Born,FmDate.Decode(frame.Day)));
+                    frame.Billing=BillingFor(target.P);
+                    target.Focus=target.Options.CreateState(frame.Positions,frame.Attributes,frame.Ca,GrowthSupportPlanner.Age(target.P.Born,FmDate.Decode(frame.Day))).WithBudget(frame);
                     foreach(var item in target.Focus.SupportItems)target.Options.Support.Targets[item.Index]=item.Target;
                 }
                 else
@@ -206,6 +207,7 @@ namespace Fm24Editor
                 (options.LimitsUnselected?" + 上限":"")+(options.UsesAttributes && options.Support.Enabled?" + 补强":""));
             string chosen=options.Mode==GrowthMode.SelectedAttributes?"仅同步："+string.Join("、",options.Attributes.Where(i=>i>=0 && i<54).Select(i=>Zh.Attr(FmLayout.Attrs[i])).ToArray()):"";
             row.Cells[9].ToolTipText=chosen+(target==null?"":"\n本轮同步增量合计 "+(target.AttributeRawAdded/5.0).ToString("0.0")+" 属性点，不等同于 CA 点数。");
+            if(target!=null && target.Focus!=null)row.Cells[9].ToolTipText+="\n上次核对："+(target.Focus.BillingCap==0?"原版计费":"补丁计费 · 逆足上限 "+target.Focus.BillingCap);
             SetGrowthCell(row,growMultiplierColumn.Index,options.MultiplierLabel(GrowGear()));
         }
         bool ApplyFocusGrowth(GrowTarget target,byte[] expectedAbility,int desiredCa,bool enforceLimits,out string error)
@@ -219,8 +221,11 @@ namespace Fm24Editor
                 if (expectedAbility == null || expectedAbility.Length != 4 ||
                     frame.Ca != BitConverter.ToInt16(expectedAbility, 0) || frame.RawPa != BitConverter.ToInt16(expectedAbility, 2))
                     throw new InvalidOperationException("CA/PA 在读取期间发生变化，本次已停止。");
-                frame.Plan(target.Focus,desiredCa,enforceLimits);
+                frame.Billing=BillingFor(target.P);
+                var updated=target.Focus.WithBudget(frame);
+                frame.Plan(updated,desiredCa,enforceLimits);
                 if(!CommitGrowthStep(attached,frame,out error))return false;
+                target.Focus=updated;
                 target.AttributeRawAdded += frame.Allocation.RawAdded;
                 return true;
             }
@@ -251,7 +256,7 @@ namespace Fm24Editor
             ulong? save=scannedSaveLoads;
             Func<bool> currentConnection=()=>fm==attached && Safety.On("core") && Safety.On("ability") &&
                 (!save.HasValue || SaveLoadCount(attached)==save);
-            Func<bool> guard=()=>currentConnection() && Safety.On("date") && frame.Matches(attached.Read,attached.ReadGameDate);
+            Func<bool> guard=()=>currentConnection() && Safety.On("date") && frame.Billing.Valid() && frame.Matches(attached.Read,attached.ReadGameDate);
             Func<bool> identity=()=>currentConnection() && frame.IdentityMatches(attached.Read);
             return CommitGrowthEdits(attached,frame.Edits,guard,identity,out error);
         }
@@ -284,7 +289,8 @@ namespace Fm24Editor
                 var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,player,PlayerGuards(player));
                 GrowTarget target;growWatch.TryGetValue(player.Person,out target);
                 var focus=growOn && target!=null && target.Focus!=null?target.Focus:options.CreateState(frame.Positions,frame.Attributes,frame.Ca,GrowthSupportPlanner.Age(player.Born,FmDate.Decode(frame.Day)));
-                using(var dialog=BuildGrowthPreview(player,frame,focus))dialog.ShowDialog(this);
+                frame.Billing=BillingFor(player,true);
+                using(var dialog=BuildGrowthPreview(player,frame,focus.WithBudget(frame)))dialog.ShowDialog(this);
             }
             catch(Exception ex){MessageBox.Show(ex.Message,"成长预览不可用");}
         }

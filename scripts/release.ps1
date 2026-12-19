@@ -476,7 +476,7 @@ try {
     $releaseTree = Invoke-ReleaseGit $snapshot @('write-tree')
 
     $playerNotices = @('NAME-FALLBACK-NOTICE.txt','姓名库覆盖说明.md',
-        'docs/name-translations.md','docs/role-presets.md')
+        'docs/name-translations.md','docs/role-presets.md','docs/position-free.md','docs/facilities-validation.md')
     # Keep source attribution and the release script's sharing guide in the source archive.
     $sourceNotices = $playerNotices + @('docs/current-features.md','docs/growth-squads-support.md',
         'docs/registration-evidence.md','docs/xbox-pc-and-roster.md','docs/staff-transfer.md',
@@ -510,6 +510,10 @@ try {
         Copy-Item -LiteralPath (Join-Path $snapshot $path) -Destination $destination
     }
     Copy-Item -LiteralPath $buildExe -Destination (Join-Path $package $exeName)
+    # Compile only the standalone configuration helper. Do not copy any local plugin directory.
+    $helperFolder = Join-Path $package 'tools'
+    & (Join-Path $snapshot 'tools/build-position-free.ps1') -OutputFolder $helperFolder
+    Assert-ReleaseExe (Join-Path $helperFolder 'PositionFreeManager.exe') $Version
     $packageHashes = Get-PackageHashes $package $exeName
     Write-Checksums (Join-Path $package 'SHA256SUMS.txt') $packageHashes
     $packageHashes['SHA256SUMS.txt'] = (Get-FileHash -LiteralPath (Join-Path $package 'SHA256SUMS.txt')).Hash.ToLowerInvariant()

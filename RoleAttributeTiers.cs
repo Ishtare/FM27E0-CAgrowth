@@ -138,10 +138,10 @@ namespace Fm24Editor
 
     sealed class AttributeBudget
     {
-        readonly PositionAbility model;
+        readonly AllocationAbility model;
         readonly int limit;
 
-        public AttributeBudget(PositionAbility model,int limit)
+        public AttributeBudget(AllocationAbility model,int limit)
         { this.model=model;this.limit=limit; }
 
         public bool Fits(byte[] attributes) { return model.Estimate(attributes)<=limit; }

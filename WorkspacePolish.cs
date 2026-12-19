@@ -244,7 +244,7 @@ namespace Fm24Editor
         {
             var page=new TabPage("俱乐部管理");var split=splitClubs=new SplitContainer{Dock=DockStyle.Fill};
             split.Panel1.Controls.Add(lstClubs);
-            clubDirectory = new DirectoryBar("Club", "俱乐部", txtClubSearch, () => lstClubs, FilterClubs);
+            clubDirectory = new DirectoryBar("Club", "俱乐部", txtClubSearch, () => lstClubs, FilterClubs, LocateManagedClub);
             split.Panel1.Controls.Add(clubDirectory);
             var sections=new TabControl{Name="ClubManagementSections",Dock=DockStyle.Fill};
             var money=new TabPage("资金与预算"){AutoScroll=true};var facilities=new TabPage("设施与球场"){AutoScroll=true};var identity=new TabPage("资料与票务"){AutoScroll=true};sections.TabPages.AddRange(new[]{money,facilities,identity});
@@ -256,7 +256,7 @@ namespace Fm24Editor
             foreach(var box in new[]{txtBalance,txtTransfer,txtTransferNext,txtWage,txtTicketPrice})box.TextAlign=HorizontalAlignment.Right;
             var infrastructure=ManagementForm("ClubFacilitiesForm");for(int i=0;i<numFacility.Length;i++)AddRow(infrastructure,i,FacilityLayout.Titles[i]+"（1–20）",BuildFacilityEditor(i));
             AddRow(infrastructure,5,"俱乐部声望",numReputation);AddRow(infrastructure,6,"球场容量",numCapacity);AddRow(infrastructure,7,"已用座位",numUsedCap);
-            AddManagementNote(infrastructure,8,new Label{Name="FacilityScopeNote",Text="设施按当前俱乐部逐项核对。缺失、越界或归属不明的项目单独只读，不会自动改成 1。",AutoSize=true,ForeColor=UiMuted,Margin=new Padding(0,12,0,0)});
+            AddManagementNote(infrastructure,8,new Label{Name="FacilityScopeNote",Text="设施按当前俱乐部逐项核对。未通过抽样的类别、原值异常或归属不明的项目保持只读。",AutoSize=true,ForeColor=UiMuted,Margin=new Padding(0,12,0,0)});
             MountManagementForm(facilities,infrastructure);
             var details=ManagementForm("ClubTicketForm");AddRow(details,0,"俱乐部全名",txtClubName);AddRow(details,1,"俱乐部简称",txtClubShort);AddRow(details,2,"季票持有者",numSeasonTickets);AddCurRow(details,3,"平均单场票价（{C}）",txtTicketPrice);
             AddManagementNote(details,4,new Label{Text="票价可从“未设置”状态录入。名称长度、票价及人数按当前资料检查。",AutoSize=true,ForeColor=UiMuted,Margin=new Padding(0,14,0,0)});

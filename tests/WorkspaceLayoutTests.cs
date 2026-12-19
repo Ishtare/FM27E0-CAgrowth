@@ -79,6 +79,12 @@ namespace Fm24Editor
             var list=Field<ListBox>(form,listName);
             int gap=list.Top-InParent(input,list.Parent).Bottom;
             check(gap>=6,inputName+" leaves a gap above its results ("+gap+" px)");
+            if(inputName.Contains("Club"))
+            {
+                string key=input.Name.Replace("Query","");
+                CheckContained(check,input.Parent,inputName+" managed shortcut",input,Named(input.Parent,key+"Managed"),
+                    Named(input.Parent,key+"Clear"),Named(input.Parent,key+"Count"));
+            }
         }
 
         static void CheckHeader(Action<bool,string> check,MainForm form,bool needsWrap)
@@ -260,6 +266,16 @@ namespace Fm24Editor
                 var details=sections.SelectedTab;
                 var tierDetails=Named(details,"OptimizationTierDetails");
                 CheckContained(check,details,context+" tier details",tierDetails);
+                var tabHandle=sections.Handle;
+                bool wasEnabled=Named(footer,"ApplyAttributeOptimization").Enabled;
+                SelectPage(sections,2);
+                var patch=sections.SelectedTab;
+                CheckContained(check,patch,context+" patch preview",Named(patch,"PositionFreeBar"),Named(patch,"PositionFreeReport"));
+                check(!Named(footer,"ApplyAttributeOptimization").Enabled && Named(patch,"PositionFreeReport").Text.Contains("原版 RCA"),
+                    context+" patch comparison is read-only. Apply="+Named(footer,"ApplyAttributeOptimization").Enabled+
+                    " text="+Named(patch,"PositionFreeReport").Text+" summary="+summary.Text);
+                SelectPage(sections,1);
+                check(Named(footer,"ApplyAttributeOptimization").Enabled==wasEnabled,context+" restoring plan preserves apply checks");
                 if(floorConflict)
                     check(summary.Text.Contains("超出预算") && tierDetails.Text.Contains("超出预算") &&
                         !Named(footer,"ApplyAttributeOptimization").Enabled,

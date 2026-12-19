@@ -130,6 +130,14 @@ namespace Fm24Editor
                     "other builds require an owned team when their compact finance layout is unconfirmed");
 
                 ApplyAutomaticScanResult(new ScanResult{Clubs=found});
+                txtClubSearch.Text=txtSquadClubSearch.Text=txtGrowClubSearch.Text="old query";
+                BindScannedClubDirectories(patched);
+                check(lstClubs.SelectedItem==patched && lstSquadClubs.SelectedItem==patched &&
+                    lstGrowClubs.SelectedItem==patched && !growOn && growWatch.Count==0,
+                    "initial managed club opens all three browsers without starting growth or selecting players");
+                check(txtClubSearch.TextLength+txtSquadClubSearch.TextLength+txtGrowClubSearch.TextLength==0 &&
+                    lstClubs.Items.Count==found.Count && lstGrowClubs.Items.Count==found.Count,
+                    "reconnect removes stale club queries without restricting the directory");
                 tabs.SelectedIndex=2;
                 txtClubSearch.Text="1907";lstClubs.SelectedItem=money;
                 check(loadedClub==money && !txtBalance.ReadOnly && btnApplyClub.Enabled,"the management page loads a complete club normally");
@@ -159,6 +167,10 @@ namespace Fm24Editor
                 growthMultiClub.Checked=true;
                 txtGrowClubSearch.Text="Oriental Dragon";
                 check(growthClubChecks.Items.Count==1 && growthClubChecks.CheckedItems[0]==patched,"the multi-club picker shares the English and Chinese search");
+                growDirectory.Locate(money);
+                check(growthClubChecks.SelectedItem==money && growthClubChecks.CheckedItems.Count==1 &&
+                    growthClubChecks.CheckedItems[0]==patched && checkedGrowthClubs.Count==1,
+                    "managed shortcut finds a club without changing multi-club checks");
                 tabs.SelectedIndex=2;
                 txtClubSearch.Text="1907";lstClubs.SelectedItem=money;
                 check(btnApplyClub.Enabled && !txtBalance.ReadOnly && !txtClubName.ReadOnly,"full editing is restored when switching back");
@@ -173,6 +185,17 @@ namespace Fm24Editor
                 CheckClubSearchInput(check,txtGrowClubSearch,growthClubChecks,patched,found.Count,"multi-club growth");
                 growthMultiClub.Checked=false;
                 CheckClubSearchInput(check,txtGrowClubSearch,lstGrowClubs,patched,found.Count,"single-club growth");
+                clubs.InsertRange(0,Enumerable.Range(1,443).Select(i=>new Club{Name="Club "+i,Uid=i,Addr=(ulong)i+0x200000}));
+                BindScannedClubDirectories(patched);
+                check(new[]{lstClubs,lstSquadClubs,lstGrowClubs}.All(l=>l.SelectedItem==patched &&
+                    l.Items.Count==clubs.Count-400),"exact managed club selected on a later page in each directory");
+                txtSquadClubSearch.Text="Club 1";
+                check(lstSquadClubs.SelectedItem!=patched && lstClubs.SelectedItem==patched,
+                    "manual searches remain independent of automatic location");
+                var replacement=new Club{Addr=patched.Addr,Uid=patched.Uid,Name=patched.Name,CompactFinance=true};
+                ApplyAutomaticScanResult(new ScanResult{Clubs=new List<Club>{replacement,money}});
+                check(lstClubs.SelectedItem==replacement && txtSquadClubSearch.Text=="Club 1" &&
+                    lstSquadClubs.SelectedItem==null,"background reads preserve selected identity and manual filter");
             }
             finally
             {

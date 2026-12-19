@@ -114,8 +114,19 @@ namespace Fm24Editor
         readonly int[] costs = new int[54], priorities = new int[54];
         readonly long baselineScore;
         readonly long selectedBaselineScore;
-        readonly PositionAbility recommendation;
-        readonly int baselineRca;
+        AllocationAbility recommendation;
+        int baselineRca;
+        internal int BillingCap {get{return recommendation==null?0:recommendation.Cap;}}
+        internal GrowthFocusState WithBudget(GrowthStep frame)
+        {
+            if(!SamePositions(frame.Positions))throw new InvalidDataException("位置数据已变化，请重新开始培养。");
+            if(frame.Billing.Cap==BillingCap)return this;
+            var next=(GrowthFocusState)MemberwiseClone();
+            next.recommendation=new AllocationAbility(positions,frame.Billing.Cap);
+            // Rebase on the current observed attributes without issuing already consumed CA again.
+            next.baselineRca=next.recommendation.Estimate(frame.Attributes)-(frame.Ca-StartCa);
+            return next;
+        }
         readonly int[] roleSupportGoals=new int[54];
         public readonly GrowthSupportItem[] SupportItems;
         readonly int supportPercent;
@@ -137,7 +148,7 @@ namespace Fm24Editor
             if(positions.Any(v=>v>=2))recommendation=new PositionAbility(positions);
             if(selected==null && recommendation!=null)
             {
-                RoleTiers=new RoleAttributeTiers(Profile,recommendation);
+                RoleTiers=new RoleAttributeTiers(Profile,recommendation.Standard);
                 baselineRca=recommendation.Estimate(baseline);
             }
             limitUnselected=limitUnselected && selected!=null;
@@ -376,6 +387,7 @@ namespace Fm24Editor
         readonly List<EligibilityEdit> edits = new List<EligibilityEdit>();
         public readonly IList<EligibilityEdit> Edits;
         public GrowthAllocation Allocation;
+        internal PatchBilling Billing=PatchBilling.Vanilla;
         public byte[] Positions, Attributes;
         public int Ca, Cap, PlayerUid;
         public short RawPa;
@@ -470,6 +482,8 @@ namespace Fm24Editor
         public void Plan(GrowthFocusState focus,int targetCa,bool enforceLimits=false)
         {
             if (Edits.Count != 0) throw new InvalidOperationException("成长计划不能重复创建。");
+            Billing.RequireValid();
+            if(focus.BillingCap!=Billing.Cap)throw new InvalidOperationException("成长计费已变化，请重新计算。");
             if (targetCa <= Ca || targetCa > Cap || targetCa > 200)
                 throw new InvalidDataException("本次 CA 必须提高且不超过当前 PA。");
             if (!focus.SamePositions(Positions)) throw new InvalidDataException("位置数据已变化，请停止后重新开始培养。");
@@ -498,7 +512,7 @@ namespace Fm24Editor
         public void PlanOptimization(AttributeOptimizationResult result)
         {
             if(Edits.Count!=0)throw new InvalidOperationException("计划不能重复应用。");AttributeOptimizer.Validate(result);
-            if(result.SourceCa!=Ca || result.RawPa!=RawPa || result.Cap!=Cap ||
+            if(result.Billing!=Billing || result.SourceCa!=Ca || result.RawPa!=RawPa || result.Cap!=Cap ||
                !result.Before.SequenceEqual(Attributes) || !result.Positions.SequenceEqual(Positions))
                 throw new InvalidDataException("属性优化与读取的球员资料不一致。");
             string label="一键属性优化（"+(result.Mode==AttributeOptimizationMode.Preserve?"保留特点":"重新分配")+"）";

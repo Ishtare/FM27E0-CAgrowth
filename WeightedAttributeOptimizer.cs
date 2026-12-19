@@ -21,7 +21,7 @@ namespace Fm24Editor
         }
 
         internal static AttributeOptimizationResult Create(GrowthStep frame,int targetCa,GrowthProfile profile,
-            RoleAttributeTiers tiers,AttributeOptimizationMode mode,PositionAbility model,AttributeOptimizationPreset preset)
+            RoleAttributeTiers tiers,AttributeOptimizationMode mode,AllocationAbility model,AttributeOptimizationPreset preset)
         {
             var eligible=Enumerable.Range(0,AttributeOptimizationPreset.AttributeCount)
                 .Where(i=>tiers.ForcedProtectionOf(i)==null && preset.WeightAt(i).HasValue).ToArray();
@@ -54,7 +54,7 @@ namespace Fm24Editor
             return new AttributeOptimizationResult(frame,targetCa,values,profile,tiers,mode,model,null,baseline,preset);
         }
 
-        static Step? BestStep(byte[] values,int[] positive,PositionAbility model,AttributeOptimizationPreset preset,
+        static Step? BestStep(byte[] values,int[] positive,AllocationAbility model,AttributeOptimizationPreset preset,
             int targetCa,double currentRca,bool fractional)
         {
             Step? best=null;
@@ -93,7 +93,7 @@ namespace Fm24Editor
             return total;
         }
 
-        internal static void Validate(AttributeOptimizationResult result,PositionAbility model)
+        internal static void Validate(AttributeOptimizationResult result,AllocationAbility model)
         {
             var preset=result.WeightPreset;
             if(!preset.IsWeighted)throw new InvalidDataException("需要有效的数值分配方案。");

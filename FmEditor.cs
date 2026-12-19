@@ -270,6 +270,7 @@ namespace Fm24Editor
         public string EngineModule = "";
         public string EngineFilePath;
         public bool VerifiedCurrentBuild;
+        internal FacilityCoverage FacilitySample;
         public long ScanRegionsSeen, ScanChunksRead, ScanChunksFailed, ScanBytesRead;
         public readonly Dictionary<int, long> ScanReadErrors = new Dictionary<int, long>();
         public int RegionQueryError;
@@ -1547,8 +1548,10 @@ CurrentDateRva = 0x56237C8
         {
             report.AddRange(coverage.Report(layout));
             if(!coverage.CanEnable(layout) && !Off.ContainsKey("facilities"))Off["facilities"]=coverage.BlockedReason(layout);
-            FacilityNote=layout.VerifiedBuild && coverage.CanEnable(layout) && coverage.Valid<coverage.Clubs*5?
-                "本次设施逐项检查："+coverage.Valid.ToString("N0",CultureInfo.InvariantCulture)+" 项有效，"+(coverage.Clubs*5-coverage.Valid).ToString("N0",CultureInfo.InvariantCulture)+" 项只读；以当前俱乐部逐项结果为准。":"";
+            int accepted=coverage.Accepted(layout);
+            FacilityNote=layout.VerifiedBuild && On("facilities") && accepted<coverage.Clubs*5?
+                "本次设施逐项检查："+accepted.ToString("N0",CultureInfo.InvariantCulture)+" 项通过，"+(coverage.Clubs*5-accepted).ToString("N0",CultureInfo.InvariantCulture)+
+                " 项只读。"+(accepted<coverage.Valid?"未通过 95% 抽样检查的类别保持只读，详见连接详情。":"以当前俱乐部逐项结果为准。"):"";
         }
 
         internal static void AssessTickets(List<string> rep, FmProcess fm, List<Club> fullClubs)
@@ -1574,6 +1577,7 @@ CurrentDateRva = 0x56237C8
         {
             Off = new Dictionary<string, string>();
             FacilityNote="";r.FacilityNote="";
+            fm.FacilitySample=null;
             var rep = new List<string>();
             Need(rep, "core", "FM 版本 " + fm.Version + " (" + Profile.Name + " 适用于 " + Profile.Match + "x)", Profile.Matches(fm.Version));
             Need(rep, "core", r.Players.Count.ToString("N0", CultureInfo.InvariantCulture) + " 名球员（至少需要 1000 人）", r.Players.Count >= 1000);
@@ -1730,6 +1734,7 @@ CurrentDateRva = 0x56237C8
                 if (c.Team != 0) { repN++; var b = fm.Read(c.Team + FmLayout.TeamReputation, 2); if (b != null && BitConverter.ToUInt16(b, 0) <= 10000) repOk++; }
             }
             AssessFacilities(rep,facilityCoverage,facilityLayout);
+            fm.FacilitySample=facilityCoverage;
             r.FacilityNote=FacilityNote;
             Check(rep, "reputation", "俱乐部包含一线队", repN, facN, 0.5);
             Check(rep, "reputation", "声望在 0-10000 范围内", repOk, repN, 0.99);
@@ -2274,7 +2279,7 @@ CurrentDateRva = 0x56237C8
             var page = new TabPage("球队");
             var split = splitSquad = new SplitContainer { Dock = DockStyle.Fill };
             split.Panel1.Controls.Add(lstSquadClubs);
-            squadDirectory = new DirectoryBar("SquadClub", "俱乐部", txtSquadClubSearch, () => lstSquadClubs, FilterSquadClubs);
+            squadDirectory = new DirectoryBar("SquadClub", "俱乐部", txtSquadClubSearch, () => lstSquadClubs, FilterSquadClubs, LocateManagedClub);
             split.Panel1.Controls.Add(squadDirectory);
 
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(4) };
@@ -2841,10 +2846,15 @@ CurrentDateRva = 0x56237C8
                 if(closingEditor || IsDisposed)return;
                 growthDirectory=r.Growth;
                 scannedSaveLoads=r.SaveLoads;
+                var patch=ReadPatch(true);
+                r.Diagnostics.Add("位置与逆足补丁："+PatchSummary(patch));
                 genderFilterVerified=r.GenderVerified;
                 retirementManager = r.RetirementManager;
                 PublishPlayerDirectory(r);
                 clubs = r.Clubs; staff = r.Staff;
+                string managedNote;
+                var homeClub=ReadManagedClub(out managedNote);
+                r.Diagnostics.Add(managedNote);
                 prizes = r.Prizes; FilterPrizes();
                 firstNames = r.FirstNames; lastNames = r.LastNames; commonNames = r.CommonNames; nations = r.Nations; cities = r.Cities; cityNames = r.CityNames;
                 readOnlyWarned = false;
@@ -2859,8 +2869,9 @@ CurrentDateRva = 0x56237C8
                 UpdateScanSummary();
                 btnHealAll.Enabled = Safety.On("injury");
                 btnFresh.Enabled = btnFreezeAll.Enabled = btnFreeze.Enabled = Safety.On("status");
-                FilterPlayers(); FilterClubs(); FilterSquadClubs(); FilterStaff();
-                FilterGrowClubs();
+                FilterPlayers(); FilterStaff();
+                BindScannedClubDirectories(homeClub);
+                lblStatus.Text+="  "+managedNote;
                 txtPlayerSearch.Focus();
                 lastScanReport=AttachReport.Build(fm.Version,tested,r,Safety.Off,Safety.Partial(),calib)+"\r\n\r\n"+string.Join("\r\n",calib.Concat(r.Diagnostics).Concat(checks));
                 if (AttachReport.ShouldPopup(fm,Safety.Off))
@@ -3151,7 +3162,8 @@ CurrentDateRva = 0x56237C8
         void FilterClubs()
         {
             var selected = lstClubs.SelectedItem as Club;
-            clubDirectory.Bind(ClubSearch.Filter(clubs, txtClubSearch.Text), selected, false, ClubSearchHint());
+            var matches=ClubSearch.Filter(clubs, txtClubSearch.Text);
+            clubDirectory.Bind(matches, RebindSelectedClub(matches,selected), false, ClubSearchHint());
             var current = lstClubs.SelectedItem as Club;
             if (current != loadedClub) LoadClub(current);
         }
@@ -3223,6 +3235,8 @@ CurrentDateRva = 0x56237C8
             {
                 loadedCa = BitConverter.ToInt16(ab, 0);
                 loadedPa = BitConverter.ToInt16(ab, 2);
+                if(Safety.On("core") && FmLayout.AttrStart==15 && FmLayout.PosCount==15 && FmLayout.AttrCount==54)
+                    lblPlayer.Text+=PatchPlayerLine(BillingFor(p),loadedBlock,loadedCa);
                 gridPos.Rows.Add("当前能力（1-200）", loadedCa);
                 gridPos.Rows.Add("潜力上限（1–200 或动态值 −100–−1）", loadedPa);
             }

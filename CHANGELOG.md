@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Locate the current manager's club in club management, squad and CA growth after a scan on verified Steam 27.2.0 and 27.2.1 builds. The home-club shortcut rechecks the manager and save without changing the growth queue.
+- On these builds, if fewer than 95% of clubs pass all five facility checks together, check each facility category separately at 95% with at least 100 sampled clubs. Keep invalid fields read-only and verify ownership again before applying or undoing an edit.
+- Detect the optional Position-Free CA v1.3.0-posfree.1 plugin. Show original and adjusted RCA estimates, explain the remaining budget and recheck scope before applying a plan. Include a standalone configuration helper with backup and restore. The plugin is distributed separately.
+
 ## v1.1.45 (modified release, 2026-12-19)
 
 - Replace the squad list with a sortable, searchable roster and a player overview. Compare two players by role, bookmark candidates, save filter presets and add checked players to the growth roster.

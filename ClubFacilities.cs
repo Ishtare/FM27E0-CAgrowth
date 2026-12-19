@@ -17,7 +17,9 @@ namespace Fm24Editor
         public readonly ulong[] DataOffsets,FinanceOffsets;
         public readonly bool Mapped,VerifiedBuild,ProofFailed;
         public readonly NativeEngineLayout Native;
-        // Steam 27.2.x retains the overall 95% sample gate even on a verified build.
+        // Only the two verified Steam layouts can fall back to a 95% check per category.
+        public bool SupportsCategoryCheck {get{return VerifiedBuild &&
+            (Native==NativeEngineLayout.Steam272 || Native==NativeEngineLayout.Steam2721);}}
         public bool VerifyPerField {get{return VerifiedBuild && Native!=NativeEngineLayout.GamePass2711 &&
             Native!=NativeEngineLayout.Steam272 && Native!=NativeEngineLayout.Steam2721;}}
         public FacilityLayout(Func<ulong,int,byte[]> read,string version,ulong module,ulong size,bool verified,bool mapped,
@@ -40,7 +42,7 @@ namespace Fm24Editor
                 FmProcess.ClubVtRva,FmProcess.FinanceVtRva,FmLayout.ClubData,FmLayout.ClubFinance,FmLayout.FacilityData,FmLayout.FacilityFin);
         }
         public bool Same(FacilityLayout other)
-        {return other!=null && Module==other.Module && Version==other.Version && ClubType==other.ClubType && FinanceType==other.FinanceType &&
+        {return other!=null && Native==other.Native && Module==other.Module && Version==other.Version && ClubType==other.ClubType && FinanceType==other.FinanceType &&
             DataPointer==other.DataPointer && FinancePointer==other.FinancePointer && Mapped==other.Mapped && VerifiedBuild==other.VerifiedBuild && ProofFailed==other.ProofFailed &&
             DataOffsets.SequenceEqual(other.DataOffsets) && FinanceOffsets.SequenceEqual(other.FinanceOffsets);}
     }
@@ -56,8 +58,9 @@ namespace Fm24Editor
         public string Reason;
         public EligibilityReader Reader;
         public readonly List<KeyValuePair<ulong,byte>> Copies=new List<KeyValuePair<ulong,byte>>();
-        public bool Editable {get{return Status==FacilityStatus.Verified;}}
-        public int Value {get{return Editable && Copies.Count>0?Copies[0].Value:-1;}}
+        public string SampleBlock;
+        public bool Editable {get{return Status==FacilityStatus.Verified && SampleBlock==null;}}
+        public int Value {get{return Status==FacilityStatus.Verified && Copies.Count>0?Copies[0].Value:-1;}}
         public static FacilityField Capture(Func<ulong,int,byte[]> read,FacilityLayout layout,Club club,int index)
         {
             var item=new FacilityField{Index=index,Reader=new EligibilityReader(read)};var r=item.Reader;
@@ -71,7 +74,9 @@ namespace Fm24Editor
                     throw new FacilityReadProblem(FacilityStatus.Ownership,"当前构建的原生检查已变化");
                 if(club==null || r.Ptr(club.Addr)!=layout.Module+layout.ClubType)
                     throw new FacilityReadProblem(FacilityStatus.Ownership,"俱乐部类型未通过检查");
-                item.ClubUid=r.Int(club.Addr+12);if(item.ClubUid<=0)throw new FacilityReadProblem(FacilityStatus.Ownership,"俱乐部身份无效");
+                item.ClubUid=r.Int(club.Addr+12);
+                if(item.ClubUid<=0 || club.Uid>0 && club.Uid!=item.ClubUid)
+                    throw new FacilityReadProblem(FacilityStatus.Ownership,"俱乐部身份无效或已变化");
                 // Prefer the finance representation, as the original editor did; validate every mapped copy before writing.
                 if(layout.FinanceOffsets[index]!=0)
                 {
@@ -105,15 +110,22 @@ namespace Fm24Editor
         public readonly FacilityLayout Layout;
         public readonly Club Club;
         public readonly FacilityField[] Fields;
-        public ClubFacilitySnapshot(Func<ulong,int,byte[]> read,FacilityLayout layout,Club club)
-        {Layout=layout;Club=club;Fields=Enumerable.Range(0,5).Select(i=>FacilityField.Capture(read,layout,club,i)).ToArray();}
+        public readonly FacilityCoverage Sample;
+        public ClubFacilitySnapshot(Func<ulong,int,byte[]> read,FacilityLayout layout,Club club,FacilityCoverage sample=null)
+        {
+            Layout=layout;Club=club;Sample=sample;
+            Fields=Enumerable.Range(0,5).Select(i=>FacilityField.Capture(read,layout,club,i)).ToArray();
+            if(sample!=null)
+                foreach(var field in Fields.Where(f=>f.Editable))
+                    field.SampleBlock=sample.BlockFor(layout,field.Index);
+        }
         public FacilityEditBatch Plan(IDictionary<int,int> requested)
         {
             var fields=new List<FacilityField>();var edits=new List<EligibilityEdit>();
             foreach(var pair in requested.OrderBy(p=>p.Key))
             {
                 if(pair.Key<0 || pair.Key>=5 || pair.Value<1 || pair.Value>20)throw new ArgumentOutOfRangeException("requested","设施目标只接受 1–20。");
-                var field=Fields[pair.Key];if(!field.Editable)throw new InvalidOperationException(FacilityLayout.Titles[pair.Key]+"："+field.Reason);
+                var field=Fields[pair.Key];if(!field.Editable)throw new InvalidOperationException(FacilityLayout.Titles[pair.Key]+"："+(field.SampleBlock??field.Reason));
                 if(field.Value==pair.Value)continue;fields.Add(field);
                 foreach(var copy in field.Copies)edits.Add(new EligibilityEdit{Address=copy.Key,Before=new[]{copy.Value},After=new[]{(byte)pair.Value},
                     Label=Club.Name+"："+FacilityLayout.Titles[pair.Key]+" "+copy.Value+" → "+pair.Value+(field.Copies.Count>1?"（同步副本）":"")});
@@ -155,10 +167,14 @@ namespace Fm24Editor
     sealed class FacilityCoverage
     {
         public int Clubs,Complete,Valid;
+        FacilityLayout sampledLayout;
         readonly int[,] counts=new int[5,8];
         readonly List<string> examples=new List<string>();
         public void Add(ClubFacilitySnapshot snapshot)
         {
+            if(Clubs==0)sampledLayout=snapshot.Layout;
+            if(snapshot.Sample!=null || !sampledLayout.Same(snapshot.Layout))
+                throw new InvalidOperationException("设施抽样必须来自同一构建的原始检查。");
             Clubs++;if(snapshot.Fields.All(f=>f.Editable))Complete++;
             foreach(var field in snapshot.Fields)
             {
@@ -166,22 +182,48 @@ namespace Fm24Editor
                 else if(examples.Count<5)examples.Add("俱乐部 UID "+field.ClubUid+"，"+FacilityLayout.Titles[field.Index]+"："+field.Reason);
             }
         }
-        public bool CanEnable(FacilityLayout layout)
-        {return layout.Mapped && !layout.ProofFailed && (layout.VerifyPerField?Valid>0:Clubs>0 && Complete>=Clubs*0.95);}
+        bool MeetsThreshold(int count){return Clubs>0 && 100L*count>=95L*Clubs;}
+        bool ByCategory(FacilityLayout layout)
+        {
+            return layout.SupportsCategoryCheck && layout.Same(sampledLayout) && Clubs>=100 && !MeetsThreshold(Complete);
+        }
+        public int Accepted(FacilityLayout layout)
+        {
+            if(!layout.Mapped || layout.ProofFailed)return 0;
+            if(layout.VerifyPerField || MeetsThreshold(Complete))return Valid;
+            if(!ByCategory(layout))return 0;
+            int total=0;
+            for(int i=0;i<5;i++)if(MeetsThreshold(counts[i,0]))total+=counts[i,0];
+            return total;
+        }
+        public bool CanEnable(FacilityLayout layout){return Accepted(layout)>0;}
+        public string BlockFor(FacilityLayout layout,int index)
+        {
+            if(!layout.Same(sampledLayout))return "设施配置与扫描时不一致，请重新挂接";
+            if(ByCategory(layout) && !MeetsThreshold(counts[index,0]))
+                return "此类设施仅 "+counts[index,0]+"/"+Clubs+" 家通过，未达 95%，只读";
+            return CanEnable(layout)?null:BlockedReason(layout);
+        }
         public string BlockedReason(FacilityLayout layout)
         {
             if(!layout.Mapped)return "当前配置未映射设施";
             if(layout.ProofFailed)return "当前构建原生检查已变化";
             if(layout.VerifyPerField)return "没有任何通过归属及范围检查的设施项目";
+            if(ByCategory(layout))return "五类设施均未达到各自的 95% 样本门槛";
+            if(layout.SupportsCategoryCheck && Clubs<100)return "整体未通过 95% 检查，按类别核对至少需要 100 家完整财务样本";
             return (layout.VerifiedBuild?"当前构建":"未核实构建的")+"整体设施检查未通过（仍使用 95% 门槛）";
         }
         public List<string> Report(FacilityLayout layout)
         {
             Func<int,string> n=value=>value.ToString("N0",CultureInfo.InvariantCulture);
-            string rule=layout.VerifyPerField?"已核实构建，按俱乐部及项目检查":
+            bool split=ByCategory(layout);
+            string rule=split?"五项齐全率低于 95%，已按设施类别分别核对 95% 门槛":
+                layout.VerifyPerField?"已核实构建，按俱乐部及项目检查":
                 (layout.VerifiedBuild?"当前构建":"未核实构建")+"，保留整体 95% 门槛";
             var report=new List<string>{(CanEnable(layout)?"检查通过：":"检查失败：")+"设施："+rule+
-                "；可用 "+n(Valid)+"/"+n(Clubs*5)+" 项，五项完整通过 "+n(Complete)+"/"+n(Clubs)+" 家。"};
+                "。单项有效 "+n(Valid)+"/"+n(Clubs*5)+" 项，五项完整通过 "+n(Complete)+"/"+n(Clubs)+" 家。"};
+            if(split)report.Add("设施分项检查：每类至少需要 "+n((int)((95L*Clubs+99)/100))+" 家通过。"+
+                string.Join("、",FacilityLayout.Titles.Select((title,i)=>title+" "+n(counts[i,0])+(MeetsThreshold(counts[i,0])?" 家通过":" 家，整类只读")))+"。");
             for(int i=0;i<5;i++)report.Add("设施诊断："+FacilityLayout.Titles[i]+"：有效 "+n(counts[i,0])+"，原值0（含义未核实） "+n(counts[i,1])+"，越界 "+n(counts[i,2])+"，读取失败 "+n(counts[i,3])+
                 "，资料缺失 "+n(counts[i,4])+"，归属或变化检查失败 "+n(counts[i,5])+"，副本不一致 "+n(counts[i,6])+"，未映射 "+n(counts[i,7])+"。");
             report.AddRange(examples.Select(s=>"设施异常样例："+s));return report;

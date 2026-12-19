@@ -17,13 +17,15 @@ namespace Fm24Editor
         public readonly int SourceCa, RawPa, Cap, TargetCa, BeforeRca, BeforeFillRca, AfterRca, BeforeSlot, AfterSlot;
         public readonly AttributeOptimizationMode Mode;
         public readonly string Conflict;
+        internal readonly PatchBilling Billing;
+        internal readonly int VanillaBefore,VanillaAfter;
         public int Increased { get { return Enumerable.Range(0,54).Count(i => After[i]>Before[i]); } }
         public int Decreased { get { return Enumerable.Range(0,54).Count(i => After[i]<Before[i]); } }
         public int Remaining { get { return TargetCa - AfterRca; } }
         public IEnumerable<int> FilledAttributes { get { return Enumerable.Range(0,54).Where(i=>After[i]>BeforeFill[i]); } }
         public bool CanApply { get { return Conflict==null && Remaining>=0 && (TargetCa>SourceCa || Increased+Decreased>0); } }
         internal AttributeOptimizationResult(GrowthStep frame, int targetCa, byte[] after, GrowthProfile profile,RoleAttributeTiers tiers,
-            AttributeOptimizationMode mode, PositionAbility model, string conflict,byte[] beforeFill=null,
+            AttributeOptimizationMode mode, AllocationAbility model, string conflict,byte[] beforeFill=null,
             AttributeOptimizationPreset weightPreset=null)
         {
             Before=(byte[])frame.Attributes.Clone(); After=after; Positions=(byte[])frame.Positions.Clone();
@@ -33,6 +35,8 @@ namespace Fm24Editor
             BeforeFill=beforeFill??(byte[])after.Clone();
             BeforeRca=model.Estimate(Before, out BeforeSlot); AfterRca=model.Estimate(After, out AfterSlot);
             BeforeFillRca=model.Estimate(BeforeFill);
+            Billing=frame.Billing;
+            VanillaBefore=model.Standard.Estimate(Before);VanillaAfter=model.Standard.Estimate(After);
         }
     }
     static class AttributeOptimizer
@@ -54,11 +58,11 @@ namespace Fm24Editor
                 throw new InvalidDataException("当前 CA 或 PA 超出有效范围。");
             int maximum=MaximumTargetCa(frame);
             int targetCa=Math.Max(frame.Ca,Math.Min(maximum,requestedCa??frame.Ca));
-            var model=new PositionAbility(frame.Positions);
+            var model=new AllocationAbility(frame.Positions,frame.Billing.Cap);
             var profile=roles.ResolveProfile(frame.Positions);
             bool weighted=preset!=null && preset.IsWeighted;
             var tierPreset=weighted?AttributeOptimizationPreset.Default:preset??AttributeOptimizationPreset.Default;
-            var tiers=new RoleAttributeTiers(profile,model,roles.SupportScope,tierPreset);
+            var tiers=new RoleAttributeTiers(profile,model.Standard,roles.SupportScope,tierPreset);
             var original=frame.Attributes;
             int beforeRca=model.Estimate(original);
             if(mode==AttributeOptimizationMode.Preserve && beforeRca>targetCa)
@@ -88,7 +92,7 @@ namespace Fm24Editor
             return new AttributeOptimizationResult(frame,targetCa,after,profile,tiers,mode,model,null,beforeFill);
         }
 
-        internal static void FillRemaining(byte[] values,RoleAttributeTiers tiers,GrowthProfile profile,PositionAbility model,int targetCa)
+        internal static void FillRemaining(byte[] values,RoleAttributeTiers tiers,GrowthProfile profile,AllocationAbility model,int targetCa)
         {
             const int step=5; // One displayed attribute point.
             int billingSlot;
@@ -146,7 +150,8 @@ namespace Fm24Editor
         {
             GrowthFocusState.ValidateAttributes(result.Before); GrowthFocusState.ValidateAttributes(result.BeforeFill);
             GrowthFocusState.ValidateAttributes(result.After);
-            var model=new PositionAbility(result.Positions);
+            result.Billing.RequireValid();
+            var model=new AllocationAbility(result.Positions,result.Billing.Cap);
             if(result.Conflict!=null || result.SourceCa<1 || result.SourceCa>200 || result.Cap<1 || result.Cap>200 ||
                (result.Mode!=AttributeOptimizationMode.Preserve && result.Mode!=AttributeOptimizationMode.Redistribute) ||
                model.Estimate(result.Before)!=result.BeforeRca || model.Estimate(result.After)!=result.AfterRca ||
@@ -186,14 +191,14 @@ namespace Fm24Editor
             return ApplyReviewedAttributes(player,frame,"一键属性优化",
                 "CA "+frame.Ca+" → "+result.TargetCa+"，整套属性估算 RCA "+result.BeforeRca+" → "+result.AfterRca+
                 "，未分配余量 "+result.Remaining+" 点。\n提高 "+result.Increased+" 项，降低 "+result.Decreased+
-                " 项。"+allocation,()=>frame.PlanOptimization(result));
+                " 项。"+allocation+"\n"+result.Billing.Status+(result.Billing.Cap==0?"":"\n原版 RCA "+result.VanillaAfter+"。停用补丁或离队后游戏可能重新平衡属性。"),()=>frame.PlanOptimization(result),result.Billing);
         }
 
-        bool ApplyReviewedAttributes(Player player,GrowthStep frame,string title,string details,Action prepare)
+        bool ApplyReviewedAttributes(Player player,GrowthStep frame,string title,string details,Action prepare,PatchBilling billing=null)
         {
             var attached=fm;
             Func<bool> guard=()=>attached!=null && fm==attached && Safety.On("core") && Safety.On("ability") &&
-                Safety.On("date") && frame.Matches(attached.Read,attached.ReadGameDate);
+                Safety.On("date") && (billing==null || billing.Valid()) && frame.Matches(attached.Read,attached.ReadGameDate);
             if(!guard()) throw new InvalidOperationException("预览已失效，请重新读取球员资料。");
             if(MessageBox.Show(this,player.DisplayName+"\n"+details+"\n\n确认应用预览中的修改？",title,
                 MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return false;

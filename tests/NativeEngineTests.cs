@@ -307,6 +307,97 @@ namespace Fm24Editor
             check(!coverage.CanEnable(facilities),"Steam 27.2.0 keeps the full facility group read-only below 95 percent");
         }
 
+        static void CheckFacilityCategories(Action<bool,string> check,NativeEngineLayout native)
+        {
+            var data=new Fixture(native);
+            data.Club.Uid=456;
+            var layout=data.Facilities();
+            Func<byte,byte,ClubFacilitySnapshot> capture=(training,youth)=>{
+                data.Put(Fixture.Data+0x120,new[]{training});
+                data.Put(Fixture.Data+0x12B,new[]{youth});
+                return new ClubFacilitySnapshot(data.Read,layout,data.Club);
+            };
+            var valid=capture(10,10);
+            var both=capture(0,255);
+            var trainingOnly=capture(0,10);
+            var youthOnly=capture(10,255);
+            // The report has no category counts. Both distributions reproduce its exact totals.
+            var spread=new FacilityCoverage();
+            var concentrated=new FacilityCoverage();
+            for(int i=0;i<1689;i++)
+            {
+                spread.Add(i<1600?valid:i<1633?both:i<1684?trainingOnly:youthOnly);
+                concentrated.Add(i<1600?valid:i<1633?both:trainingOnly);
+            }
+            check(spread.Complete==1600 && spread.Clubs==1689 && spread.Valid==8323 &&
+                concentrated.Complete==1600 && concentrated.Valid==8323,"two reproductions of 8323/8445, 1600/1689");
+            if(native==NativeEngineLayout.GamePass2711)
+            {
+                check(!spread.CanEnable(layout) && !concentrated.CanEnable(layout),"Game Pass retains complete-club gate for large samples");
+                return;
+            }
+            check(spread.Accepted(layout)==8323 && spread.BlockFor(layout,0)==null &&
+                spread.Report(layout)[1].Contains("1,605"),"1605/1689 passes the per-category gate");
+            check(concentrated.Accepted(layout)==6723 && concentrated.BlockFor(layout,0).Contains("95%") &&
+                concentrated.BlockFor(layout,1)==null,"one failing category does not disable the other four");
+            var prior=Safety.Off;string previousNote=Safety.FacilityNote;
+            try
+            {
+                Safety.Off=new Dictionary<string,string>();
+                var report=new List<string>();
+                Safety.AssessFacilities(report,concentrated,layout);
+                check(Safety.On("facilities") && Safety.FacilityNote.Contains("1,722 项只读") &&
+                    report[1].Contains("训练设施 1,600 家，整类只读"),"attachment distinguishes raw validity from usable fields");
+                Safety.Off["core"]="fixture";
+                Safety.AssessFacilities(report,spread,layout);
+                check(!Safety.On("facilities") && Safety.FacilityNote=="","category checks respect core refusals");
+                Safety.Off=new Dictionary<string,string>{{"facilities","fixture"}};
+                Safety.AssessFacilities(report,spread,layout);
+                check(!Safety.On("facilities") && Safety.Off["facilities"]=="fixture","explicit refusals are final");
+            }
+            finally{Safety.Off=prior;Safety.FacilityNote=previousNote;}
+            var partial=new ClubFacilitySnapshot(data.Read,layout,data.Club,concentrated);
+            check(partial.Fields[0].Value==10 && !partial.Fields[0].Editable &&
+                partial.Fields[1].Status==FacilityStatus.OutOfRange && partial.Fields.Skip(2).All(f=>f.Editable),
+                "category failures and individual invalid bytes have independent read-only reasons");
+            check(Reject(()=>partial.Plan(new Dictionary<int,int>{{0,15}})) &&
+                Reject(()=>partial.Plan(new Dictionary<int,int>{{1,15}})) && data.Writes==0,"blocked categories and invalid fields cannot be submitted");
+            using(var form=new MainForm(false,false))
+            {
+                form.BindFacilityEditors(partial,true,"");
+                var status=form.Controls.Find("FacilityStatus0",true).Single();
+                var input=status.Parent.Controls.OfType<System.Windows.Forms.NumericUpDown>().Single();
+                check(!input.Enabled && input.Value==10 && status.Text.Contains("95%") &&
+                    form.Controls.Find("FacilityStatus1",true).Single().Text.Contains("255") &&
+                    form.Controls.Find("FacilityStatus2",true).Single().Text=="已核对","UI distinguishes category and club-level blocks");
+            }
+            string error;
+            var batch=partial.Plan(new Dictionary<int,int>{{2,15}});
+            check(batch.Apply(data.Read,data.Write,()=>true,out error) && data.Writes==1 &&
+                data.Bytes[Fixture.Data+0x12C]==15 && data.Bytes[Fixture.Data+0x12B]==255,
+                "an independently valid field applies without touching invalid items");
+            var changes=batch.Edits.Select(e=>new Change{Facility=true,Group=1,Addr=e.Address,Old=e.Before,New=e.After,
+                Guard=()=>batch.IdentityMatches(data.Read)}).ToList();
+            check(FacilityTransactions.Undo(data.Read,data.Write,changes,out error) &&
+                data.Bytes[Fixture.Data+0x12C]==10,"the allowed field can be undone");
+            data.Club.Uid++;
+            check(new ClubFacilitySnapshot(data.Read,layout,data.Club,spread).Fields.All(f=>!f.Editable),"stale directory UID fails before preview");
+            data.Club.Uid--;
+            var boundary=new FacilityCoverage();
+            for(int i=0;i<99;i++)boundary.Add(i<93?valid:trainingOnly);
+            check(!boundary.CanEnable(layout),"fewer than 100 clubs cannot use the fallback");
+            boundary.Add(valid);
+            check(boundary.CanEnable(layout) && boundary.BlockFor(layout,0)!=null,"100 clubs allow only individually verified categories");
+            var none=new FacilityCoverage();
+            data.Q(Fixture.ClubAt,0);
+            var broken=capture(10,10);
+            for(int i=0;i<100;i++)none.Add(i<94?valid:broken);
+            check(!none.CanEnable(layout),"no category at 95 percent stays fully read only");
+            data.Put(Fixture.Module+native.Signatures.First().Rva,new byte[]{(byte)(native.Signatures.First().Bytes[0]^1)});
+            var stale=data.Facilities();
+            check(stale.ProofFailed && !spread.CanEnable(stale) && spread.BlockFor(stale,0)!=null,"invalidated layout cannot use a previously accepted sample");
+        }
+
         static void CheckSteam2721(Action<bool,string> check)
         {
             var layout=NativeEngineLayout.Steam2721;
@@ -549,6 +640,8 @@ namespace Fm24Editor
                 CheckSteam272(check);
                 EligibilityTests.RunSelectedBuildRules(check);
                 CheckSteam2721(check);
+                foreach(var native in new[]{NativeEngineLayout.Steam272,NativeEngineLayout.Steam2721,NativeEngineLayout.GamePass2711})
+                    CheckFacilityCategories(check,native);
                 EligibilityTests.RunSelectedBuildRules(check);
                 CurrentBuildProfile.Reset();check(EligibilityLayout.ClubVt==NativeEngineLayout.Legacy.Club,"resetting a connection clears the new build's global layout");
             }

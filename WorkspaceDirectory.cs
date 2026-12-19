@@ -21,9 +21,11 @@ namespace Fm24Editor
         readonly Action filter;
         int start;
         bool paging;
+        Club requestedClub;
         internal bool Filling { get; private set; }
 
-        internal DirectoryBar(string name, string title, TextBox input, Func<ListBox> currentList, Action filter)
+        internal DirectoryBar(string name, string title, TextBox input, Func<ListBox> currentList, Action filter,
+            Action<DirectoryBar> locateManaged = null)
         {
             Name = name + "Directory";
             this.title = title;
@@ -36,7 +38,7 @@ namespace Fm24Editor
             Padding = new Padding(0, 0, 0, 8);
             Margin = Padding.Empty;
             var person=input as PlayerNameBox;
-            ColumnCount = person==null?2:3;
+            ColumnCount = person==null && locateManaged==null?2:3;
             RowCount = 3;
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -57,6 +59,13 @@ namespace Fm24Editor
             clear.Enabled = false;
             clear.Click += delegate { input.Clear(); input.Focus(); };
             Controls.Add(input, 0, 1);
+            if(locateManaged!=null)
+            {
+                var home=SmallButton(name+"Managed","本队","重新定位当前执教俱乐部");
+                home.Margin=new Padding(3,0,0,0);
+                home.Click+=delegate { locateManaged(this); };
+                Controls.Add(home,1,1);
+            }
             if(person!=null)
             {
                 var paste=SmallButton(name+"Paste","粘贴","粘贴姓名或 UID，替换当前搜索");
@@ -85,7 +94,7 @@ namespace Fm24Editor
             {
                 start = 0;
                 clear.Enabled = input.TextLength > 0;
-                filter();
+                if(requestedClub==null)filter();
             };
             input.KeyDown += HandleSearchKey;
         }
@@ -127,10 +136,20 @@ namespace Fm24Editor
             finally { paging = false; }
         }
 
+        // One bind only. Keep the full directory browsable and never turn navigation into a check.
+        internal void Locate(Club club)
+        {
+            if(club==null || Filling || paging)return;
+            requestedClub=club;
+            try { input.Clear(); filter(); }
+            finally { requestedClub=null; }
+        }
+
         internal void Bind<T>(IList<T> matches, T selected, bool selectOnly, string emptyMessage,
             Func<T, bool> isChecked = null) where T : class
         {
             int count = matches.Count;
+            if(requestedClub!=null)selected=requestedClub as T;
             int index = selected == null || paging ? -1 : matches.IndexOf(selected);
             if (index >= 0) start = index / PageSize * PageSize;
             else if (start >= count) start = 0;
@@ -150,8 +169,13 @@ namespace Fm24Editor
                     for (int i = 0; i < length; i++)
                         if (isChecked((T)items[i])) checks.SetItemChecked(i, true);
                 }
-                else if (index >= 0) list.SelectedIndex = index - start;
-                else if (selectOnly && count == 1) list.SelectedIndex = 0;
+                if(requestedClub!=null && index>=0)
+                {
+                    list.SelectedIndex=index-start;
+                    list.TopIndex=Math.Max(0,list.SelectedIndex-1);
+                }
+                else if (isChecked==null && index >= 0) list.SelectedIndex = index - start;
+                else if (isChecked==null && selectOnly && count == 1) list.SelectedIndex = 0;
             }
             finally { list.EndUpdate(); Filling = false; }
 
