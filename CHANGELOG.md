@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.45 (modified release, 2026-12-19)
 
 - Replace the squad list with a sortable, searchable roster and a player overview. Compare two players by role, bookmark candidates, save filter presets and add checked players to the growth roster.
 - Add read-only depth charts and pitch views for six formations, with contract expiry and loan lists. Squad-wide actions are hidden while filtering or checking individual players.
