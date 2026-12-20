@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.47 (modified release, 2026-12-21)
 
 - Limit the original RCA estimate to 200 by default when using Position-Free CA. Both tiered and weighted plans still have to fit the selected CA under the active pricing model.
 - Balance high work rate and acceleration with stamina, strength and natural fitness. Preserve mode reallocates only proposed gains. Natural fitness and locked attributes stay unchanged.

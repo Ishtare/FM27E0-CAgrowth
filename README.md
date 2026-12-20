@@ -1,4 +1,4 @@
-# FM27E0 汉化改版 v1.1.46 完整版
+# FM27E0 汉化改版 v1.1.47 完整版
 
 从 [GitHub 最新正式版](https://github.com/Ishtare/FM27E0-CAgrowth/releases/latest) 下载以 FM27E0-CAgrowth 开头的完整 ZIP。旧版用户需手动升级一次。从 v1.1.44 起，修改器启动时会在后台检查新版本。可在顶部「版本更新」菜单手动检查或关闭启动检查。下载与安装由玩家自行确认。
 
@@ -52,7 +52,7 @@ v1.1.29 修复俱乐部转会预算提交，并更新筛选结果、培养名单
 
 完整解压后运行程序，保留 third-party 文件夹。CA 成长支持跨俱乐部勾选和统一查看已选球员，内置姓名库支持中英文搜索。
 
-36,988 项离线断言通过。版本检查已通过实机验收。[使用说明](使用说明-1.1.46.md) · [变更记录](CHANGELOG.md)
+37,059 项离线断言通过。版本检查已通过实机验收。[使用说明](使用说明-1.1.47.md) · [变更记录](CHANGELOG.md)
 
 分享 ZIP 内附使用说明、对应源码、许可证、来源声明与校验清单。维护者可通过发布脚本分别管理自用 EXE 和对外发布包。[发布与演练说明](https://github.com/Ishtare/FM27E0-CAgrowth/blob/main/docs/release-workflow.md)
 
@@ -62,7 +62,7 @@ v1.1.29 修复俱乐部转会预算提交，并更新筛选结果、培养名单
 
 A free, open-source live editor for **Football Manager 27**. Edit your players, staff, contracts and club finances while the game is running.
 
-> This Chinese-language build extends Anze Alexander's FM27€0 v1.1.0 with CA growth and other editing features. The current executable is `FM27E0-CAgrowth v1.1.46.exe`. The original editor is available on [sortitoutsi.net](https://sortitoutsi.net/content/78059/fm27eur0-v100-live-editor-for-fm27). See [the changelog](CHANGELOG.md) for changes.
+> This Chinese-language build extends Anze Alexander's FM27€0 v1.1.0 with CA growth and other editing features. The current executable is `FM27E0-CAgrowth v1.1.47.exe`. The original editor is available on [sortitoutsi.net](https://sortitoutsi.net/content/78059/fm27eur0-v100-live-editor-for-fm27). See [the changelog](CHANGELOG.md) for changes.
 
 ## What you can do
 
