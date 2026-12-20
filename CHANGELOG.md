@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Limit the original RCA estimate to 200 by default when using Position-Free CA. Both tiered and weighted plans still have to fit the selected CA under the active pricing model.
+- Balance high work rate and acceleration with stamina, strength and natural fitness. Preserve mode reallocates only proposed gains. Natural fitness and locked attributes stay unchanged.
+- Review current and proposed values in the new plan check tab. Preview a fresh redistribution with both safeguards on before applying any changes. These checks cannot predict match fatigue or recovery.
+
 ## v1.1.46 (modified release, 2026-12-19)
 
 - Locate the current manager's club in club management, squad and CA growth after a scan on verified Steam 27.2.0 and 27.2.1 builds. The home-club shortcut rechecks the manager and save without changing the growth queue.
