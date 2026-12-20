@@ -23,6 +23,12 @@ namespace Fm24Editor
         readonly Label summary=new Label{Name="OptimizationSummary",AutoSize=true,Padding=new Padding(4,2,4,4),ForeColor=MainForm.UiMuted};
         readonly TextBox unmet=ReadOnlyNote("OptimizationUnmetHighlights");
         readonly TextBox details=ReadOnlyNote("OptimizationTierDetails");
+        readonly TextBox healthReport=ReadOnlyNote("OptimizationHealthReport");
+        readonly TabPage healthPage=new TabPage("方案检查"){BackColor=Color.White,Padding=new Padding(4)};
+        readonly CheckBox vanillaLimit=new CheckBox{Name="OptimizationVanillaLimit",Text="原版 RCA 不超过 200",AutoSize=true,TabIndex=5};
+        readonly CheckBox balance=new CheckBox{Name="OptimizationBalance",Text="身体属性协调保护",AutoSize=true,TabIndex=6};
+        internal bool LimitVanilla {get{return vanillaLimit.Checked;}}
+        internal bool BalancePhysical {get{return balance.Checked;}}
         readonly TabPage breakdown=new TabPage("分层与保护"){BackColor=Color.White,Padding=new Padding(4)};
         readonly Label hint=new Label{Name="OptimizationSettingsHint",AutoSize=true,Padding=new Padding(0,6,0,4),ForeColor=MainForm.UiMuted};
         readonly Button apply=new Button{Name="ApplyAttributeOptimization",Text="应用当前方案",Width=145};
@@ -49,7 +55,7 @@ namespace Fm24Editor
         public AttributeOptimizationDialog(Player player,GrowthStep frame,GrowthOptions options,
             AttributeOptimizationMode initial=AttributeOptimizationMode.Preserve,int? requestedCa=null,
             AttributePresetStore presetStore=null,AttributeOptimizationPreset initialPreset=null,string initialPresetName=null,
-            bool ignorePatch=false)
+            bool ignorePatch=false,bool limitVanilla=true,bool balancePhysical=true)
         {
             this.frame=frame;roles=options.Clone();Name="AttributeOptimizationDialog";
             SelectedPreset=initialPreset??AttributeOptimizationPreset.Default;
@@ -70,7 +76,7 @@ namespace Fm24Editor
             var settingsScroll=new Panel{Name="OptimizationSettingsScroll",Dock=DockStyle.Fill,AutoScroll=true,TabIndex=0};
             var settings=new Panel{Name="OptimizationSettings",Margin=Padding.Empty,Padding=new Padding(0,0,0,4)};
             selector.Dock=mode.Dock=DockStyle.None;
-            selector.TabIndex=0;mode.TabIndex=1;caMode.TabIndex=2;switchMode.TabIndex=5;
+            selector.TabIndex=0;mode.TabIndex=1;caMode.TabIndex=2;switchMode.TabIndex=8;
             selector.Bind(roles,frame.Positions,true);
             mode.Items.AddRange(new object[]{"保留特点：不降低现有属性","重新分配：允许属性升降"});mode.SelectedIndex=(int)initial;
             int ceiling=AttributeOptimizer.MaximumTargetCa(frame);
@@ -89,22 +95,29 @@ namespace Fm24Editor
             caInputs.Controls.Add(targetCa);caInputs.Controls.Add(usePa);
             MainForm.StyleButton(switchMode);
             UpdateSettingsHint();
-            var presets=new Button{Name="EditOptimizationPresets",Text="分配方案与属性分档…",AutoSize=true,TabIndex=4};MainForm.StyleButton(presets);
-            var restore=new Button{Name="RestoreFromEarlySave",Text="恢复默认／开档属性…",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=6};MainForm.StyleButton(restore);
+            var presets=new Button{Name="EditOptimizationPresets",Text="分配方案与属性分档…",AutoSize=true,TabIndex=7};MainForm.StyleButton(presets);
+            var restore=new Button{Name="RestoreFromEarlySave",Text="恢复默认／开档属性…",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=9};MainForm.StyleButton(restore);
             var detected=frame.Billing;
             IgnorePatch=ignorePatch;
             var disabled=new PatchBilling(detected.Config,"原版计费 · 已手动关闭补丁预算",null);
             if(ignorePatch && detected.Cap>0)frame.Billing=disabled;
             var usePatch=new CheckBox{Name="UseDetectedPatch",Text="按已核实的补丁计费",Checked=frame.Billing.Cap>0,
-                Enabled=detected.Cap>0,AutoSize=true,TabIndex=8};
+                Enabled=detected.Cap>0,AutoSize=true,TabIndex=4};
+            vanillaLimit.Checked=limitVanilla;
+            vanillaLimit.Enabled=usePatch.Checked;
+            balance.Checked=balancePhysical;
+            vanillaLimit.CheckedChanged+=delegate{RefreshPlan();};
+            balance.CheckedChanged+=delegate{RefreshPlan();};
             usePatch.CheckedChanged+=delegate{
                 IgnorePatch=!usePatch.Checked;
+                vanillaLimit.Enabled=usePatch.Checked;
                 frame.Billing=usePatch.Checked?detected:disabled;
                 RefreshPlan();
             };
             patchPage.Detect.Click+=delegate{DialogResult=DialogResult.Retry;Close();};
-            var reload=new Button{Name="OptimizationReload",Text="重新读取球员资料",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=7};MainForm.StyleButton(reload);
-            var fields=new Control[]{new Label{Text="有球与无球角色",AutoSize=true},selector,mode,caMode,caInputs,usePatch,presets,switchMode,hint,restore,reload};
+            var reload=new Button{Name="OptimizationReload",Text="重新读取球员资料",AutoSize=true,Anchor=AnchorStyles.Left,TabIndex=10};MainForm.StyleButton(reload);
+            var fields=new Control[]{new Label{Text="有球与无球角色",AutoSize=true},selector,mode,caMode,caInputs,usePatch,
+                vanillaLimit,balance,presets,switchMode,hint,restore,reload};
             foreach(var field in fields)field.Anchor=AnchorStyles.Top|AnchorStyles.Left;
             settings.Controls.AddRange(fields);
             settingsScroll.Controls.Add(settings);
@@ -127,7 +140,7 @@ namespace Fm24Editor
                         if(field==switchMode && !canSwitchMode)continue;
                         var margin=field.Margin;
                         int available=Math.Max(1,width-settings.Padding.Horizontal-margin.Horizontal);
-                        if(field==hint)hint.MaximumSize=new Size(available,0);
+                        if(field==hint || field is CheckBox)field.MaximumSize=new Size(available,0);
                         var preferred=field.GetPreferredSize(new Size(available,0));
                         bool fullWidth=field==selector || field==mode || field==caMode || field==caInputs;
                         int height=field==selector?selector.Height:preferred.Height;
@@ -173,7 +186,18 @@ namespace Fm24Editor
             grid.AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCellsExceptHeaders;
             comparison.Controls.Add(grid);comparison.Controls.Add(toolbar);
             breakdown.Controls.Add(details);
+            var rebalance=new Button{Name="OptimizationRebalance",Text="预览重新平衡（重新分配全部可调项）",AutoSize=true,Dock=DockStyle.Top,TabIndex=0};
+            MainForm.StyleButton(rebalance);
+            healthReport.TabIndex=1;
+            healthPage.Controls.Add(healthReport);healthPage.Controls.Add(rebalance);
             resultTabs.TabPages.Add(comparison);resultTabs.TabPages.Add(breakdown);resultTabs.TabPages.Add(patchPage);
+            resultTabs.TabPages.Add(healthPage);
+            rebalance.Click+=delegate{
+                vanillaLimit.Checked=true;
+                balance.Checked=true;
+                mode.SelectedIndex=(int)AttributeOptimizationMode.Redistribute;
+                resultTabs.SelectedTab=comparison;
+            };
             resultTabs.SelectedIndexChanged+=delegate{UpdatePreviewMode();};
             results.Controls.Add(summary,0,0);results.Controls.Add(unmet,0,1);results.Controls.Add(resultTabs,0,2);
             split.Panel2.Controls.Add(results);
@@ -246,16 +270,24 @@ namespace Fm24Editor
             Plan=null;apply.Enabled=false;canSwitchMode=false;
             try
             {
-                var plan=AttributeOptimizer.Create(frame,roles,(AttributeOptimizationMode)mode.SelectedIndex,RequestedTargetCa,SelectedPreset);
+                var plan=AttributeOptimizer.Create(frame,roles,(AttributeOptimizationMode)mode.SelectedIndex,RequestedTargetCa,SelectedPreset,
+                    frame.Billing.Cap==0 || LimitVanilla,BalancePhysical);
                 DrawComparison(plan);
                 breakdown.Text=plan.WeightPreset==null?"分层与保护":"权重与保护";
                 if(plan.WeightPreset==null)DrawTiers(plan);
                 else DrawWeights(plan);
+                healthReport.Text=plan.Health.Report(plan);
+                healthReport.SelectionStart=0;healthReport.ScrollToCaret();
+                bool warning=plan.Health.Risks(plan.After,plan.VanillaAfter).Any() || plan.Conflict!=null;
+                healthPage.Text=warning?"方案检查 !":"方案检查";
+                unmet.ForeColor=warning?MainForm.UiWarningInk:MainForm.UiInk;
+                unmet.Text=plan.Health.Summary(plan)+Environment.NewLine+unmet.Text;
+                unmet.SelectionStart=0;unmet.ScrollToCaret();
                 Plan=plan;apply.Enabled=!failed && plan.CanApply;
                 canSwitchMode=plan.Mode==AttributeOptimizationMode.Preserve && plan.Conflict!=null;
                 summary.ForeColor=plan.Conflict==null?MainForm.UiMuted:MainForm.UiWarningInk;
                 string headroom=plan.Conflict==null?"     未分配余量 "+plan.Remaining+" 点":
-                    plan.Mode==AttributeOptimizationMode.Preserve?"     原属性超额 "+(-plan.Remaining)+" 点":"";
+                    plan.Mode==AttributeOptimizationMode.Preserve && plan.Remaining<0?"     原属性超额 "+(-plan.Remaining)+" 点":"";
                 string allocation=plan.WeightPreset==null?"，余量补足 "+plan.FilledAttributes.Count()+" 项。":"。";
                 summary.Text="CA "+plan.SourceCa+" → "+plan.TargetCa+"     "+(plan.Billing.Cap>0?"补丁":"原版")+"估算 RCA "+plan.BeforeRca+" → "+plan.AfterRca+
                     headroom+"\n分配方案  "+(SelectedPresetName.Length<=24?SelectedPresetName:SelectedPresetName.Substring(0,24)+"…")+"\n"+
@@ -265,7 +297,7 @@ namespace Fm24Editor
                     (plan.Billing.Status.Length>44?"原版计费 · 详情见补丁对照":plan.Billing.Status)+
                     (Math.Max(plan.BeforeRca,plan.AfterRca)>200?"（未封顶）":"");
             }
-            catch(Exception ex){grid.Rows.Clear();unmet.Clear();details.Clear();summary.Text=ex.Message;}
+            catch(Exception ex){Plan=null;grid.Rows.Clear();unmet.Clear();details.Clear();healthReport.Clear();summary.Text=ex.Message;}
             UpdatePreviewMode();
             switchMode.Visible=canSwitchMode;
             layoutSettings();
@@ -362,9 +394,9 @@ namespace Fm24Editor
             }
             lines.Add("");
             var filled=plan.FilledAttributes.ToArray();
-            lines.Add("按权重补足 "+filled.Length+" 项  |  估算 RCA "+plan.BeforeFillRca+" → "+plan.AfterRca);
-            lines.AddRange(filled.Select(i=>AttributeName(i)+"  "+Display(plan.BeforeFill[i])+" → "+Display(plan.After[i])+
-                "（+"+Display(plan.After[i]-plan.BeforeFill[i])+"）"));
+            lines.Add("按权重补足 "+filled.Length+" 项（身体协调前）");
+            lines.AddRange(filled.Select(i=>AttributeName(i)+"  "+Display(plan.BeforeFill[i])+" → "+Display(plan.Allocated[i])+
+                "（+"+Display(plan.Allocated[i]-plan.BeforeFill[i])+"）"));
             lines.Add("");
             lines.Add("被压低项 "+plan.Decreased+" 项");
             lines.AddRange(Enumerable.Range(0,54).Where(i=>plan.After[i]<plan.Before[i])
@@ -398,8 +430,9 @@ namespace Fm24Editor
                     basis=tier==AttributeTier.Protected?"保持原值 · "+plan.Tiers.ProtectionOf(i):RoleAttributeTiers.Label(tier);
                     if(tier!=AttributeTier.Protected && plan.Tiers.Preset.At(i)!=AttributePriority.FollowRole)basis+=" · 自定义";
                     if(tier!=AttributeTier.Protected && plan.Profile.WithinTierPriority(i)>0)basis+=" · 档内优先";
-                    if(plan.After[i]>plan.BeforeFill[i])basis+=" · 余量 +"+Display(plan.After[i]-plan.BeforeFill[i]);
+                    if(plan.Allocated[i]>plan.BeforeFill[i])basis+=" · 余量 +"+Display(plan.Allocated[i]-plan.BeforeFill[i]);
                 }
+                if(plan.After[i]!=plan.Allocated[i])basis+=" · 身体协调 "+Display(plan.Allocated[i])+" → "+Display(plan.After[i]);
                 int row=grid.Rows.Add(AttributeName(i),Display(plan.Before[i]),Display(plan.After[i]),
                     (delta>0?"+":"")+Display(delta),basis,weighted?DisplayWeight(plan.WeightPreset,i):null);
                 grid.Rows[row].Cells[3].Style.ForeColor=delta<0?MainForm.UiErrorInk:delta>0?MainForm.UiSuccessInk:MainForm.UiMuted;
@@ -422,7 +455,7 @@ namespace Fm24Editor
             var store=new AttributePresetStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,AttributePresetStore.FileName));
             AttributeOptimizationPreset selectedPreset=null;
             string selectedPresetName=null;
-            bool patchPage=false,ignorePatch=false;
+            bool patchPage=false,ignorePatch=false,limitVanilla=true,balancePhysical=true;
             try
             {
                 while(true)
@@ -431,7 +464,8 @@ namespace Fm24Editor
                     var frame=GrowthStep.Capture(fm.Read,fm.ReadGameDate,player,PlayerGuards(player),true);
                     frame.Billing=BillingFor(player,true);
                     var currentPlayer=player;
-                    using(var dialog=new AttributeOptimizationDialog(player,frame,options,mode,requestedCa,store,selectedPreset,selectedPresetName,ignorePatch))
+                    using(var dialog=new AttributeOptimizationDialog(player,frame,options,mode,requestedCa,store,selectedPreset,selectedPresetName,ignorePatch,
+                        limitVanilla,balancePhysical))
                     {
                         if(patchPage)dialog.ShowPatchPage();
                         dialog.ApplyRequested+=plan=>SaveAttributeOptimization(currentPlayer,frame,plan);
@@ -444,6 +478,8 @@ namespace Fm24Editor
                         {
                             patchPage=dialog.OnPatchPage;
                             ignorePatch=dialog.IgnorePatch;
+                            limitVanilla=dialog.LimitVanilla;
+                            balancePhysical=dialog.BalancePhysical;
                             continue;
                         }
                         if(result==DialogResult.OK){if(loadedPlayer!=null && loadedPlayer.Uid==player.Uid)LoadPlayer(player);RefreshGrow();}

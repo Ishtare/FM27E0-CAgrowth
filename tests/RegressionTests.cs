@@ -365,6 +365,7 @@ namespace Fm24Editor
                 AttributeOptimizerTests.Run(Check);
                 PositionFreeTests.Run(Check);
                 PatchBillingTests.Run(Check);
+                OptimizationHealthTests.Run(Check);
                 AttributeOptimizerPresetTests.Run(Check);
                 WeightedAttributeOptimizerTests.Run(Check);
                 PositionAbilityTests.Run(Check);

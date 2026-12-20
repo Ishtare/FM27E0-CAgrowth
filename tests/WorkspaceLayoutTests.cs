@@ -276,6 +276,18 @@ namespace Fm24Editor
                     " text="+Named(patch,"PositionFreeReport").Text+" summary="+summary.Text);
                 SelectPage(sections,1);
                 check(Named(footer,"ApplyAttributeOptimization").Enabled==wasEnabled,context+" restoring plan preserves apply checks");
+                SelectPage(sections,3);
+                var health=sections.SelectedTab;
+                var report=(TextBox)Named(health,"OptimizationHealthReport");
+                CheckContained(check,health,context+" health",Named(health,"OptimizationRebalance"),report);
+                check(report.ReadOnly && report.Height>=report.Font.Height*2 && report.Text.Contains("自然体能") &&
+                    Named(footer,"ApplyAttributeOptimization").Enabled==wasEnabled,context+" health review keeps the application guard");
+                foreach(string toggle in new[]{"OptimizationBalance","OptimizationVanillaLimit"})
+                {
+                    var field=(CheckBox)Named(settings,toggle);
+                    check(field.Checked && field.Height>=field.GetPreferredSize(new Size(field.Width,0)).Height,
+                        context+" shows the entire default protection setting "+toggle);
+                }
                 if(floorConflict)
                     check(summary.Text.Contains("超出预算") && tierDetails.Text.Contains("超出预算") &&
                         !Named(footer,"ApplyAttributeOptimization").Enabled,

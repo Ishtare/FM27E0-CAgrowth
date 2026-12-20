@@ -21,7 +21,8 @@ namespace Fm24Editor
         }
 
         internal static AttributeOptimizationResult Create(GrowthStep frame,int targetCa,GrowthProfile profile,
-            RoleAttributeTiers tiers,AttributeOptimizationMode mode,AllocationAbility model,AttributeOptimizationPreset preset)
+            RoleAttributeTiers tiers,AttributeOptimizationMode mode,AllocationAbility model,AttributeOptimizationPreset preset,
+            AttributeBudget budget,bool balancePhysical)
         {
             var eligible=Enumerable.Range(0,AttributeOptimizationPreset.AttributeCount)
                 .Where(i=>tiers.ForcedProtectionOf(i)==null && preset.WeightAt(i).HasValue).ToArray();
@@ -31,12 +32,11 @@ namespace Fm24Editor
 
             double rankingRca;
             int required=model.EstimateForAllocation(baseline,out rankingRca);
-            if(required>targetCa)
+            if(required>targetCa || !budget.FitsVanilla(baseline))
             {
-                string reason="按全局下限与保留项起步需要 "+required+" 点 RCA，超出预算 "+
-                    (required-targetCa)+" 点。保留原属性。";
+                string reason="按全局下限与保留项起步需要 "+required+" 点 RCA。"+budget.Excess(baseline)+"保留原属性。";
                 return new AttributeOptimizationResult(frame,targetCa,(byte[])frame.Attributes.Clone(),
-                    profile,tiers,mode,model,reason,weightPreset:preset);
+                    profile,tiers,mode,model,reason,weightPreset:preset,limitVanilla:budget.LimitVanilla,balancePhysical:balancePhysical);
             }
 
             var values=(byte[])baseline.Clone();
@@ -44,18 +44,19 @@ namespace Fm24Editor
             // Each accepted step increases an attribute byte and can run only until all legal increments are spent.
             while(true)
             {
-                var next=BestStep(values,positive,model,preset,targetCa,rankingRca,false) ??
-                    BestStep(values,positive,model,preset,targetCa,rankingRca,true);
+                var next=BestStep(values,positive,model,preset,targetCa,rankingRca,false,budget) ??
+                    BestStep(values,positive,model,preset,targetCa,rankingRca,true,budget);
                 if(!next.HasValue)break;
                 var step=next.Value;
                 values[step.Index]+=(byte)step.Increment;
                 rankingRca=step.RankingRca;
             }
-            return new AttributeOptimizationResult(frame,targetCa,values,profile,tiers,mode,model,null,baseline,preset);
+            return new AttributeOptimizationResult(frame,targetCa,values,profile,tiers,mode,model,null,baseline,preset,
+                budget.LimitVanilla,balancePhysical);
         }
 
         static Step? BestStep(byte[] values,int[] positive,AllocationAbility model,AttributeOptimizationPreset preset,
-            int targetCa,double currentRca,bool fractional)
+            int targetCa,double currentRca,bool fractional,AttributeBudget budget)
         {
             Step? best=null;
             foreach(int i in positive)
@@ -72,8 +73,9 @@ namespace Fm24Editor
                     values[i]=(byte)(before+increment);
                     double rankingRca;
                     int budgetRca=model.EstimateForAllocation(values,out rankingRca);
+                    bool fits=budgetRca<=targetCa && budget.FitsVanilla(values);
                     values[i]=before;
-                    if(budgetRca>targetCa)continue;
+                    if(!fits)continue;
                     double gain=weight*increment/WholePoint;
                     double cost=rankingRca-currentRca;
                     double ratio=cost>0?gain/cost:double.PositiveInfinity;
@@ -105,8 +107,8 @@ namespace Fm24Editor
                 int start=eligible && result.Mode==AttributeOptimizationMode.Redistribute?
                     preset.Floor*WholePoint:result.Before[i];
                 // Attribute bytes are in 0.2-point steps. Numeric plans can use any such increment.
-                if(result.BeforeFill[i]!=start || result.After[i]<start ||
-                    (!eligible || weight<=0) && result.After[i]!=start)
+                if(result.BeforeFill[i]!=start || result.After[i]<start || result.Allocated[i]<start ||
+                    (!eligible || weight<=0) && (result.After[i]!=start || result.Allocated[i]!=start))
                     throw new InvalidDataException("数值方案与步长、下限、原值或保护项冲突。");
             }
         }

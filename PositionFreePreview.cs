@@ -149,7 +149,10 @@ namespace Fm24Editor
                     if(plan.Billing.Cap>0)
                     {
                         s.AppendLine("补丁 RCA "+plan.BeforeRca+" → "+plan.AfterRca+"    逆足计费上限 "+plan.Billing.Cap+"/20");
-                        s.AppendLine(BudgetLine(plan.TargetCa,plan.BeforeRca,plan.VanillaBefore));
+                        if(plan.LimitVanilla && plan.VanillaBefore>200)
+                            s.AppendLine("原属性已超过原版 RCA 200 上限。请用重新分配预览修正，保留特点无法降低原值。");
+                        else s.AppendLine(BudgetLine(plan.TargetCa,plan.BeforeRca,plan.VanillaBefore));
+                        if(plan.LimitVanilla)s.AppendLine("原版 RCA 上限 200。减免后的剩余额度可能无法全部使用。");
                         if(plan.Billing.Config.Scope=="human_club")
                             s.AppendLine("仅执教俱乐部时，游戏内编辑器可能仍显示原版推荐能力"+(plan.VanillaBefore>200?"（界面最高显示 200）":"")+"。");
                     }

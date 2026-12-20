@@ -141,10 +141,22 @@ namespace Fm24Editor
         readonly AllocationAbility model;
         readonly int limit;
 
-        public AttributeBudget(AllocationAbility model,int limit)
-        { this.model=model;this.limit=limit; }
+        // Only the one-click optimizer opts in. Directed growth keeps its own cumulative budget.
+        public readonly bool LimitVanilla;
+        public AttributeBudget(AllocationAbility model,int limit,bool limitVanilla=false)
+        { this.model=model;this.limit=limit;LimitVanilla=limitVanilla; }
 
-        public bool Fits(byte[] attributes) { return model.Estimate(attributes)<=limit; }
+        public bool FitsVanilla(byte[] attributes)
+        { return !LimitVanilla || model.Cap==0 || model.Standard.Estimate(attributes)<=200; }
+        public bool Fits(byte[] attributes) { return model.Estimate(attributes)<=limit && FitsVanilla(attributes); }
+        public string Excess(byte[] attributes)
+        {
+            int excess=model.Estimate(attributes)-limit;
+            string message=excess>0?"超出预算 "+excess+" 点。":"";
+            if(!FitsVanilla(attributes))message+="原版 RCA "+model.Standard.Estimate(attributes)+"，超过 200 上限 "+
+                (model.Standard.Estimate(attributes)-200)+" 点。";
+            return message;
+        }
 
         public bool Raise(byte[] values,int[] members,int target)
         { return Raise(values,members,i=>target); }
